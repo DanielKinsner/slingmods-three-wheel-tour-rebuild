@@ -370,3 +370,114 @@ clear on the Ridge sky, the Ridge shoulder and road, and Redstone foliage and ru
 slight on the speed blur and puddle edges (visible in the 2x crops, easy to miss at speed). Still owed: the owner's eye
 on the before/after, and the quiet-PC speed A/B on High and Ultra (the owner plays on Ultra, which has no dynamic
 resolution).
+
+## Pass 5 results — Harbor set dressing (2026-12-08, local, not pushed)
+
+Scope from the lead: objects for the Harbor district only, so it reads as a built, planted waterfront at road height;
+where the same kit shows on Express (warehouses, palms, verge) it is improved there too. Budget over pass 4: High +12
+draws and +150,000 triangles, Ultra +16 and +250,000, at most 48 MB of new GPU texture memory. Evidence in
+`graphics-pass5-evidence/`: before on the left (pass 4: `p4-final3`, `review-p4`, and `p5-base-night` for the night
+look), after (`p5-final`) on the right, all 12 frames, plus six crops. Same tool and settings (`capture-looks.mjs`,
+High, 1600×900, controlled clock); Ultra census from `p5-base-ultra` against `p5-final-ultra`.
+
+What changed (one commit each):
+
+1. **Capture tool** (`9732b99`). A `QUALITY` env option (default `high`, recorded in the summary) and an opt-in
+   `harbor-night` slot, never in the default set.
+2. **Jersey barriers** (`b014b16`, `harbor-barriers.ts`). The 248 Harbor barrier boxes inside the kerb mesh are rebuilt
+   as a jersey profile (toe, slope, face, chamfered top, 42 triangles each) in the same draw; collision boxes untouched.
+   The toe is the full box width; the faces sit up to 5 cm inside it and the top chamfer 8 cm (tested). Shader detail on
+   a clone of the concrete: drain slots and lifting notches on the road face, stencilled numbers (H-04 to H-48), a joint
+   groove, scuffs and tyre marks low on the road side. The four decorative `barrierseam` overlays are retired (-4 draws).
+   [crop](graphics-pass5-evidence/crop-barriers-ground-cover.jpg)
+3. **Ground cover** (`b7794d0`, `harbor-ground-cover.ts`). One instanced draw of crossed alpha-tested cards
+   (alpha-to-coverage, never blended, no shadow casting) from a procedural 1024×768 canvas atlas (eight grasses, three
+   shrubs, a hedge face; no new file). The lawn is read top-down from the scene itself (turf vs paving, road, roofs,
+   water), so nothing grows on paving or under buildings. Thickest at the barrier feet (4.2 per m²), along paving and
+   kerb edges, and in rings round palm beds; clumps thin out with distance from the road. Sway in the vertex shader
+   (stops under reduced motion) and a range fade (tested). Express: the same plants behind its rails, kept off the
+   quay apron and the warehouse yards (the lawn zone mirrors its land shader).
+4. **Horizon and massing** (`20ceefd`, `harbor-massing.ts`). Three more instanced draws: clipped hedge runs a few
+   metres behind the barriers on straights only (corners keep their sightlines), shrub groups at edges and run ends, and
+   eucalyptus groves 85 m and more from the road and clear of buildings, from the existing P11 imposter, lit with an
+   up-facing normal so every look shades them like the ground (no glow at night). New in the live build allowlist and
+   drive preload: `assets/p11/ridge-trees/eucalyptus-imposter-baseColor.ktx2` (137,641 bytes; already in the repo).
+   [crop](graphics-pass5-evidence/crop-horizon-massing.jpg), [golden hour](graphics-pass5-evidence/crop-golden-tree-line.jpg)
+5. **Buildings** (`438de5f`, `harbor-buildings.ts`). Merged into the kit warehouse's own aluminium, powder-coat and glass
+   primitives before instancing (Harbor and Express, no new draws, ~800 triangles a warehouse, within 25 cm of its
+   walls): corrugated roller doors with frames, a clerestory band, a fascia, downpipes, a louvre. Facade shading on the
+   kit concrete by module tag: panel joints, a tone per panel, a damp plinth, rain streaks, window grids on the far-bank
+   blocks. At dusk and night some panes glow softly in office groups, under the bloom threshold (the first try lit
+   whole glass walls white at Express dusk; dimmed and grouped, `p5-d`). No brands.
+   [crop](graphics-pass5-evidence/crop-warehouse-detail.jpg), [dusk](graphics-pass5-evidence/crop-dusk-windows.jpg)
+6. **Grounding** (`83bb824`). The set dressing hands its casters to the existing `ground-light.ts` (as Ridge and
+   Redstone use it): contact shade along each barrier, building, palm, planter, hedge and shrub shade, all within 60 m
+   of the road. Neither route had a bake before: Harbor had no ground light at all, Express had the patch but no
+   casters, so no bake. Side effect by the ground light's own rule: Harbor Night now gets headlight pools on the road
+   like the other routes' sunless looks. [night](graphics-pass5-evidence/crop-night.jpg)
+7. **Gymkhana Lot fix** (`fa7b94f`). Found while checking drivable areas: up to three Express shrub groups could stand
+   on the walled Gymkhana Lot pad (`?gymkhana=1`), solid-looking with no collider. Express planting now skips the lot
+   and 3 m round its walls (tested for all four plant kinds). Harbor's barrier line has no gap wider than 0.6 m along the
+   whole 1,231 m on either side (checked against the route colliders), so its planted lawn is out of reach.
+
+Renderer census (main scene, max over the census window). Before = pass 4 as above; after = `p5-final`
+(`83bb824`) and `p5-final-ultra`:
+
+| Slot, frame (preset) | Draw calls before / after (delta) | Triangles before / after (delta) |
+|---|---|---|
+| express-dusk-rain 900 (High) | 497 / 501 (+4) | 1,185,441 / 1,203,969 (+18,528) |
+| express-dusk-rain 1800 (High) | 354 / 358 (+4) | 1,214,940 / 1,232,202 (+17,262) |
+| harbor-after-rain 900 (High) | 336 / 336 (+0) | 2,950,369 / 2,973,601 (+23,232) |
+| harbor-after-rain 1800 (High) | 473 / 473 (+0) | 2,997,973 / 3,016,257 (+18,284) |
+| harbor-day 900 (High) | 332 / 332 (+0) | 2,937,693 / 2,960,925 (+23,232) |
+| harbor-day 1800 (High) | 470 / 470 (+0) | 2,986,665 / 3,004,949 (+18,284) |
+| harbor-golden-hour 900 (High) | 335 / 335 (+0) | 2,950,049 / 2,973,281 (+23,232) |
+| harbor-golden-hour 1800 (High) | 488 / 488 (+0) | 3,155,918 / 3,174,202 (+18,284) |
+| express-day 900 (High) | 495 / 499 (+4) | 1,184,993 / 1,203,521 (+18,528) |
+| express-day 1800 (High) | 336 / 340 (+4) | 1,056,227 / 1,073,489 (+17,262) |
+| harbor-night 900 (High) | 345 / 345 (+0) | 2,972,537 / 2,995,769 (+23,232) |
+| harbor-night 1800 (High) | 444 / 444 (+0) | 2,966,717 / 2,985,001 (+18,284) |
+| express-dusk-rain 900 (Ultra) | 497 / 501 (+4) | 1,185,441 / 1,210,975 (+25,534) |
+| express-dusk-rain 1800 (Ultra) | 354 / 358 (+4) | 1,214,940 / 1,245,816 (+30,876) |
+| harbor-after-rain 900 (Ultra) | 336 / 336 (+0) | 2,950,369 / 2,987,901 (+37,532) |
+| harbor-after-rain 1800 (Ultra) | 473 / 473 (+0) | 2,997,973 / 3,031,183 (+33,210) |
+
+Against the budget: **High** worst case +4 draws (of +12) and +23,232 triangles (of +150,000); **Ultra** +4 draws (of
++16) and +37,532 triangles (of +250,000). Harbor nets 0 draws because the four retired seam overlays pay for the four
+plant draws; Express gains the four. Render passes unchanged on every frame (6); the plants are not on the wet
+reflection layer and cast no shadows. The barrier triangles (+32 a barrier) also reach the sun shadow pass through the
+existing kerb draw. `fa7b94f` came after the census; it removes at most three shrub groups (six triangles each) far
+from the Express camera.
+
+New GPU texture memory (one route loaded at a time), High/Ultra: ground-light bake 2048² RGBA8 with mips 22.4 MB
+(Low/Medium 1024², 5.6 MB), plant atlas 4.2 MB, barrier stencils 0.7 MB (Harbor only), eucalyptus imposter
+2048×1024 KTX2 2.8 MB if transcoded to BC7 (11.2 MB if a GPU falls back to RGBA8). **Total about 30 MB (38.5 MB
+worst case) of the 48 MB.** The bake is ~0.3 m a texel on Harbor and ~0.6 m on Express at 2048 (estimated from the
+route extent).
+
+Presets (share of instances drawn, range): ground cover Low none, Medium 35% to 42 m, High 65% to 68 m, Ultra all to
+92 m; hedges and shrubs Low none, Medium 60% to 110 m, High 85% to 160 m, Ultra all to 220 m; groves Low none, Medium
+60% to 700 m, High all to 950 m, Ultra all to 1,300 m. Barriers, buildings and grounding are the same on every preset
+(Low/Medium bake at 1024).
+
+Tests: `tests/graphics-pass5.test.ts` (10); full suite 590/590 and `tsc --noEmit` clean at `fa7b94f`. The demo build
+(`scripts/build-demo.mjs`, at `83bb824`) ships the imposter and lists it in its output manifest. Shaders were also
+compiled on CPU-only SwiftShader before the GPU captures (caught a reserved GLSL word). Captures: `p5-base-ultra`,
+`p5-base-night` (baselines), `p5-a`, `p5-b`, `p5-c`, `p5-d`, `p5-final`, `p5-final-ultra`, all complete. The Express
+dusk 404 in the capture log predates this pass (also in `p4-final3`).
+
+Not verified: Medium and Low (unit-tested only); sway and its reduced-motion stop (unit-tested, not seen moving); the
+Gymkhana Lot in a capture (no slot); the bake's load time; the KTX2 transcode target on the owner's GPU; frame time.
+**Performance: census only; the quiet-PC A/B (High and Ultra, Harbor and Express) is owed.**
+
+Still weak on Harbor: shrub domes read as dark round balls at 30-60 m in the after-rain look; every grove tree is the
+same eucalyptus imposter, so the far tree line is a little regular and flat against a low sun; the warehouse fronts are
+still the kit facade, and on Express the new clerestory band runs into the existing blue window strip; no clustered
+palms (the kit palms are placed by the showcase builder; clusters need a placement hook there) and no low berm (groves
+took that role); the lawn between the fringes is still a flat plane.
+
+Ideas for later passes (not started, as briefed). Smoky Ridge: reuse the plant field and atlas for ferns, tufts and leaf
+litter on the forest floor and along the new gravel shoulder; gravel scatter and small stones on the shoulder; guardrail
+posts and reflectors by the barrier-shader approach; a far ridge-line card ring at the horizon. Redstone: new butte
+meshes with ledges and talus (`scripts/build-rally-scenery.py`); berm stones along the graded edge; sparse dry grass and
+saltbush from the same plant field; scattered rocks with ground-light contact shade.
