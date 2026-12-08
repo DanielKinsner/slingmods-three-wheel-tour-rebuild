@@ -21,3 +21,12 @@ test('speed blur: ten taps over the same reach, each pixel shifted by its own fr
  assert.ok(shader.includes('fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))')&&shader.includes('(float(i)-jitter)/9.'),'the composite uses the same jitter');
  assert.ok(shader.includes('float amount=strength*smoothstep(.30,.95,radius)'),'strength curve unchanged (0 under reduced motion)');
 });
+
+test('puddles: the shoreline is anti-aliased about the same centre, so placement and coverage do not move',()=>{
+ const road=readFileSync('src/presentation/race-asphalt.ts','utf8');
+ assert.ok(road.includes('float wetEdge=max(.08,fwidth(wetField));')&&road.includes('smoothstep(.64-wetEdge,.64+wetEdge,wetField)'),'half-width never below the old .56-.72 step');
+ assert.ok(road.includes('(1.-smoothstep(.03,.1,max(wetFoot.x,wetFoot.y)))'),'the 1.3 m fray fades once a pixel outgrows its lobes');
+ // Across a shoreline the field is locally a ramp: widening the step symmetrically keeps the wet area exactly the same.
+ const wetArea=(half:number)=>{let a=0;for(let x=-2;x<=2;x+=.0005)a+=smoothstep(.64-half,.64+half,.64+x*.3)*.0005;return a};
+ assert.ok(Math.abs(wetArea(.08)-wetArea(.5))<1e-3&&Math.abs(wetArea(.08)-2)<1e-3);
+});

@@ -27,9 +27,15 @@ const DETAIL_NORMAL=`vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 
 const WET_FIELD=`#include <map_fragment>
 	float wetField=texture2D(puddleMask,vWetWorld.xz/puddleTile).r*.75+texture2D(puddleMask,vWetWorld.zx/(puddleTile*.37)+.31).r*.25;
 	// A 95 m macro sample thins and gathers puddles along the road (no visible 22 m repeat); a 2 m sample roughens edges.
-	wetField+=(texture2D(puddleMask,vWetWorld.xz/(puddleTile*4.3)+vec2(.17,.53)).r-.5)*.22+(texture2D(puddleMask,vWetWorld.zx/(puddleTile*.06)+.71).r-.5)*.16;
+	// The 1.3 m sample's 25 cm lobes fray shorelines near the car. Farther out one pixel spans more than they do, so they
+	// fade with the pixel's ground footprint instead of aliasing into stair steps (graphics pass 4).
+	vec2 wetFoot=fwidth(vWetWorld.xz);
+	wetField+=(texture2D(puddleMask,vWetWorld.xz/(puddleTile*4.3)+vec2(.17,.53)).r-.5)*.22+(texture2D(puddleMask,vWetWorld.zx/(puddleTile*.06)+.71).r-.5)*.16*(1.-smoothstep(.03,.1,max(wetFoot.x,wetFoot.y)));
 	// Mask v2 is continuous (scripts/p11/build-puddle-mask.py): a wide band grades damp shoulders into standing water.
-	float puddle=smoothstep(.56,.72,wetField)*wetness,damp=wetness*(.55+.45*smoothstep(.3,.62,wetField));
+	// The shoreline step (.56-.72) is ~10 cm wide: beyond ~12 m that is under a pixel, so it widens to the field's own
+	// screen-space change and stays anti-aliased. Same centre, so puddle placement and coverage do not move.
+	float wetEdge=max(.08,fwidth(wetField));
+	float puddle=smoothstep(.64-wetEdge,.64+wetEdge,wetField)*wetness,damp=wetness*(.55+.45*smoothstep(.3,.62,wetField));
 	// Wet asphalt darkens; standing water darker still (it absorbs), so puddles read as water rather than pale paint.
 	diffuseColor.rgb*=mix(1.,.5,damp)*mix(1.,.7,puddle);`;
 const WET_REFLECTION=`if(wetPlanar>.5){
