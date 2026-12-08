@@ -7,6 +7,9 @@ import {BARRIER_PROFILE,jerseyBarrierGeometry,roadSideOf,barrierMaterial} from '
 import {projectRoad} from '../src/course/environment';
 import {CoverageGrid,routeDistanceGrid,planGroundCover,PlantField,plantMaterial,crossedCards,GROUND_COVER_PRESET,GRASS_TILES,TILE} from '../src/presentation/harbor-ground-cover';
 import {expressLawnZone,FEET} from '../src/presentation/harbor-set-dressing';
+import {sampleRoad} from '../src/course/environment';
+import {planMassing,planGroves,hedgeBlock,groveMaterial,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from '../src/presentation/harbor-massing';
+import {TREE_LINE_ATLAS,speedDressingURLs} from '../src/presentation/p11-assets';
 
 const harbor=JSON.parse(readFileSync('public/assets/harbor/route.json','utf8')) as CourseRoute;
 const shader=()=>({uniforms:{} as Record<string,unknown>,vertexShader:'void main(){\n#include <uv_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <lights_fragment_begin>\n#include <aomap_fragment>\n#include <opaque_fragment>\n}'});
@@ -79,4 +82,23 @@ test('Express lawn mirrors the land shader: no plants on the quay apron or in th
  assert.equal(expressLawnZone(20,-300),false,'quay apron');assert.equal(expressLawnZone(-42,-58),false,'yard round the inner warehouses (centred on each, z = -58 - 94 i)');assert.equal(expressLawnZone(-42,-105),true,'lawn between two yards');
  assert.equal(expressLawnZone(-20,-500),true);assert.equal(expressLawnZone(-42,-900),true,'yards stop at z -745');
  assert.ok(FEET.express[0]>11.2,'behind the 11.2 m rail line');assert.ok(FEET.harbor[0]>10.23,'behind the barrier face');
+});
+
+test('massing: hedge runs on straights only, a few metres behind the barriers; groves far from the road and buildings',()=>{
+ const site={lawn:()=>true,edge:()=>false,feet:FEET.harbor,palms:[]},{hedges,shrubs}=planMassing(harbor,site,HEDGE_OFFSET.harbor);
+ assert.ok(hedges.length>150&&shrubs.length>20,`${hedges.length} hedge segments, ${shrubs.length} shrubs`);
+ for(const h of hedges){const p=projectRoad(harbor,h.x,h.z);assert.ok(Math.abs(p.distance-HEDGE_OFFSET.harbor)<1.3,'on the hedge line');
+  const a=Math.atan2(sampleRoad(harbor,p.progress+15).dx,sampleRoad(harbor,p.progress+15).dz),c=Math.atan2(sampleRoad(harbor,p.progress-15).dx,sampleRoad(harbor,p.progress-15).dz);
+  assert.ok(Math.abs(Math.atan2(Math.sin(a-c),Math.cos(a-c)))<.45,'never in a corner (sightlines)');
+  assert.ok(Math.abs(Math.cos(h.yaw)*p.dx-Math.sin(h.yaw)*p.dz)>.95,'runs along the road');assert.ok(h.height<1.1,'clipped low')}
+ assert.equal(hedgeBlock().getIndex()!.count/3,10);
+ const buildings=[{x:420,z:0}],groves=planGroves(harbor,[-380,-720,760,680],x=>x>-20,buildings);
+ assert.ok(groves.length>60,`${groves.length} trees`);assert.deepEqual(groves,planGroves(harbor,[-380,-720,760,680],x=>x>-20,buildings));
+ for(const t of groves.filter((_,i)=>i%3===0)){assert.ok(projectRoad(harbor,t.x,t.z).distance>=85-18.5,'groves stay clear of the road');assert.ok(Math.hypot(t.x-420,t.z)>=28,'and of buildings')}
+ for(const preset of[MASSING_PRESET,GROVE_PRESET])assert.equal(preset.low.share,0,'Low: no new plant clusters');
+ const m=groveMaterial(new THREE.Texture());assert.ok(m instanceof THREE.MeshStandardMaterial&&m.alphaTest>0&&m.alphaToCoverage&&!m.transparent,'lit, alpha tested, never blended');
+ const s={uniforms:{},vertexShader:'void main(){\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n}'};m.onBeforeCompile(s as never,undefined as never);
+ assert.ok(s.vertexShader.includes('objectNormal=vec3(0.,1.,0.)'),'shaded as the ground is, so night darkens it like the rest');
+ assert.ok(speedDressingURLs('harbor').includes(TREE_LINE_ATLAS)&&speedDressingURLs('express').includes(TREE_LINE_ATLAS));
+ assert.ok((JSON.parse(readFileSync('demo-assets.json','utf8')).assets as string[]).includes(TREE_LINE_ATLAS.slice(1)),'the live build ships the tree atlas');
 });

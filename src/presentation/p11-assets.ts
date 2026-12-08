@@ -13,4 +13,6 @@ export const tracksideAssetURLs=(props:readonly string[])=>[...props.flatMap(p=>
 export const EXPRESS_PROPS=['armco-straight','jersey-red-white','catch-fence','streetlight','distance-150','distance-100','distance-50']as const;
 export const HARBOR_PROPS=['catch-fence','distance-150','distance-100','distance-50']as const;
 /** Everything Phase 1 adds to a flat harbour-side route. */
-export const speedDressingURLs=(route:'express'|'harbor')=>[...BASIS_TRANSCODER_URLS,...RACE_ASPHALT_URLS,PUDDLE_MASK_URL,...ROAD_DECAL_URLS,...tracksideAssetURLs(route==='express'?EXPRESS_PROPS:HARBOR_PROPS),...(route==='harbor'?Object.values(HARBOR_WATER_URLS):[])];
+/** Harbor and Express tree line (graphics pass 5): the existing P11 eucalyptus imposter atlas. */
+export const TREE_LINE_ATLAS=P11+'ridge-trees/eucalyptus-imposter-baseColor.ktx2';
+export const speedDressingURLs=(route:'express'|'harbor')=>[...BASIS_TRANSCODER_URLS,TREE_LINE_ATLAS,...RACE_ASPHALT_URLS,PUDDLE_MASK_URL,...ROAD_DECAL_URLS,...tracksideAssetURLs(route==='express'?EXPRESS_PROPS:HARBOR_PROPS),...(route==='harbor'?Object.values(HARBOR_WATER_URLS):[])];

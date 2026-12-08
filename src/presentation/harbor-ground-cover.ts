@@ -9,10 +9,12 @@ import {FOLIAGE_TINT} from '../ridge/forest';
  * ornamental grass round palm bases. One draw, alpha-tested with alpha to coverage (never blended), no shadows, sway that
  * stops under reduced motion. Low draws none.
  *
- * The plants are a small procedural card atlas drawn at load (4 x 2 tiles, 1024 x 512): no runtime file. The P11
+ * The plants are a small procedural card atlas drawn at load (4 x 3 tiles, 1024 x 768; the third row is the shrubs and
+ * hedge of harbor-massing.ts): no runtime file. The P11
  * ground-cover cards were tried first; recoloured from straw they read as round green buns from road height.
  */
-export const TILE={short:0,medium:1,wild:2,feather:3,fescue:4,flowering:5,dry:6,fountain:7} as const;
+export const TILE={short:0,medium:1,wild:2,feather:3,fescue:4,flowering:5,dry:6,fountain:7,hedge:8,dome:9,blossom:10,cordyline:11} as const;
+export const ATLAS_ROWS=3;
 /** Per preset: share of the planned plants drawn and how far out (m). Low: none. */
 export const GROUND_COVER_PRESET:Record<GraphicsQuality,{share:number;range:number}>={low:{share:0,range:0},medium:{share:.35,range:42},high:{share:.65,range:68},ultra:{share:1,range:92}};
 /** Seeded 0..1 sequence (the atlas is identical on every machine). */
@@ -29,9 +31,9 @@ export const GRASS_TILES:{blades:number;height:[number,number];spread:number;lea
  {blades:48,height:[.25,.55],spread:.36,lean:.38,width:.014,base:[92,86,48],tip:[176,158,98],dry:1},
  {blades:65,height:[.55,.95],spread:.24,lean:.3,width:.012,base:[70,40,40],tip:[150,96,82],dry:0,heads:'plume'},
 ];
-/** Draws the 4 x 2 grass atlas (each tile 256 px, base at the bottom, image top = texture top). */
+/** Draws the plant atlas: 4 x 2 grass tiles, then a row of leafy shrubs (each tile 256 px, base at the bottom). */
 export function drawGrassAtlas(c:CanvasRenderingContext2D,size=256){
- c.clearRect(0,0,size*4,size*2);
+ c.clearRect(0,0,size*4,size*ATLAS_ROWS);
  GRASS_TILES.forEach((tile,t)=>{const ox=(t%4)*size,oy=Math.floor(t/4)*size,r=seeded(7919*(t+1));
   for(let i=0;i<tile.blades;i++){
    const h=(tile.height[0]+(tile.height[1]-tile.height[0])*r())*size*.96,bx=ox+size/2+(r()-.5)*2*tile.spread*size*.6,lean=(r()-.5)*2*tile.lean*size,w=tile.width*size*(.7+.6*r()),dry=r()<tile.dry;
@@ -43,8 +45,26 @@ export function drawGrassAtlas(c:CanvasRenderingContext2D,size=256){
    if(tile.heads==='flower'&&r()<.3){c.fillStyle=r()<.5?'rgb(236,226,200)':'rgb(232,196,62)';c.beginPath();c.arc(tx,ty,w*1.35,0,Math.PI*2);c.fill()}
   }});
 }
+/** Leaf colours (sRGB) for the shrub row: dark, mid and light greens per tile, flower colour for the blossom shrub. */
+const LEAVES:[number,number,number][][]=[[[34,52,26],[52,74,34],[78,100,46]],[[38,56,30],[58,82,40],[92,116,54]],[[40,58,30],[62,86,42],[96,118,56]],[[46,62,40],[78,100,66],[120,140,96]]];
+/**
+ * Third atlas row: 8 a clipped hedge face (full width, ragged top), 9 a rounded shrub, 10 a flowering shrub (bougainvillea
+ * pinks), 11 a cordyline (spiky leaves on a short stem). Thousands of small leaves in three greens, darker inside.
+ */
+export function drawShrubTiles(c:CanvasRenderingContext2D,size=256){
+ const oy=size*2;
+ for(let t=0;t<4;t++){const ox=t*size,r=seeded(31337*(t+3)),shades=LEAVES[t];
+  if(t===3){for(let i=0;i<46;i++){const a=-Math.PI/2+(r()-.5)*2.6,len=size*(.3+.35*r()),bx=ox+size/2,by=oy+size*.62,tx=bx+Math.cos(a)*len,ty=by+Math.sin(a)*len,w=size*.022,s=shades[Math.floor(r()*3)];
+    c.fillStyle=`rgb(${s.join(',')})`;c.beginPath();c.moveTo(bx-w,by);c.quadraticCurveTo((bx+tx)/2-w,(by+ty)/2,tx,ty);c.quadraticCurveTo((bx+tx)/2+w,(by+ty)/2,bx+w,by);c.fill()}
+   c.fillStyle='rgb(92,76,58)';c.fillRect(ox+size/2-size*.03,oy+size*.6,size*.06,size*.4);continue}
+  const inside=(x:number,y:number)=>t===0?y>.16+.05*Math.sin(x*23)+.04*Math.sin(x*61):Math.hypot((x-.5)/.46,(y-.62)/.4)<1&&y<.97;
+  for(let i=0;i<5200;i++){const x=r(),y=r();if(!inside(x,y))continue;const depth=t===0?Math.min(1,(y-.16)*3):Math.hypot((x-.5)/.46,(y-.62)/.4),shade=depth<.45&&r()<.7?2:depth>.8&&r()<.6?0:1,s=shades[shade],v=.85+.3*r();
+   c.fillStyle=`rgb(${s.map(k=>Math.min(255,Math.round(k*v))).join(',')})`;c.beginPath();c.ellipse(ox+x*size,oy+y*size,size*.016,size*.009,r()*Math.PI,0,Math.PI*2);c.fill()}
+  if(t===2)for(let i=0;i<260;i++){const x=r(),y=r();if(!inside(x,y)||y>.8)continue;c.fillStyle=r()<.7?'rgb(196,52,120)':'rgb(222,96,156)';c.beginPath();c.arc(ox+x*size,oy+y*size,size*.011,0,Math.PI*2);c.fill()}
+ }
+}
 export function grassAtlas(){
- const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;drawGrassAtlas(canvas.getContext('2d')!);
+ const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=256*ATLAS_ROWS;const c=canvas.getContext('2d')!;drawGrassAtlas(c);drawShrubTiles(c);
  const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;t.name='harbor-grass-atlas';return t;
 }
 
@@ -98,7 +118,7 @@ export function routeDistanceGrid(route:CourseRoute,band:number){
 /** Deterministic 0..1 hash of two integers and a salt. */
 export const hash2=(i:number,j:number,salt=0)=>{const s=Math.sin(i*127.1+j*311.7+salt*74.7)*43758.5453;return s-Math.floor(s)};
 
-export type Plant={x:number;z:number;yaw:number;width:number;height:number;tile:number;rank:number};
+export type Plant={x:number;z:number;yaw:number;width:number;height:number;tile:number;rank:number;/** Defaults to width (round plants); hedges are longer than deep. */depth?:number};
 export type CoverSite={
  /** Is this point planted lawn (behind the barriers or rails, never on paving, road or under a building)? */
  lawn(x:number,z:number):boolean;
@@ -152,7 +172,7 @@ export function plantMaterial(map:THREE.Texture){
  const material=new THREE.MeshStandardMaterial({name:'Harbor_ground_cover',map,alphaTest:.5,side:THREE.DoubleSide,roughness:1,metalness:0});material.alphaToCoverage=true;
  material.onBeforeCompile=shader=>{Object.assign(shader.uniforms,{gcTime:time,gcWind:wind,gcRange:range});
   shader.vertexShader=GROUND_VERTEX+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
-   vMapUv=vec2((mod(gcData.x,4.)+uv.x)/4.,1.-(floor(gcData.x/4.)+1.-uv.y)/2.);`).replace('#include <begin_vertex>',`#include <begin_vertex>
+   vMapUv=vec2((mod(gcData.x,4.)+uv.x)/4.,1.-(floor(gcData.x/4.)+1.-uv.y)/${ATLAS_ROWS}.);`).replace('#include <begin_vertex>',`#include <begin_vertex>
    vec3 gcOrigin=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
    float gcFade=1.-smoothstep(gcRange*.72,gcRange,distance(cameraPosition.xz,gcOrigin.xz)),gcH=max(0.,position.y);
    transformed.xz+=gcWind*gcH*gcH*.09*vec2(sin(gcTime*1.9+gcOrigin.x*.7+gcData.y*6.),cos(gcTime*1.45+gcOrigin.z*.6));
@@ -182,7 +202,7 @@ export class PlantField {
  constructor(readonly plants:Plant[],geometry:THREE.BufferGeometry,material:THREE.Material,private presets:Record<GraphicsQuality,{share:number;range:number}>,name:string,private bucket=24){
   const key=(p:Plant)=>Math.floor(p.x/bucket)+':'+Math.floor(p.z/bucket),sorted=[...plants].sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:a.rank-b.rank);
   this.matrices=new Float32Array(sorted.length*16);this.data=new Float32Array(sorted.length*2);const m=new THREE.Matrix4(),q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),pos=new THREE.Vector3(),scale=new THREE.Vector3();
-  sorted.forEach((p,i)=>{m.compose(pos.set(p.x,0,p.z),q.setFromAxisAngle(up,p.yaw),scale.set(p.width,p.height,p.width));m.toArray(this.matrices,i*16);this.data[i*2]=p.tile;this.data[i*2+1]=p.rank;const k=key(p),b=this.buckets.get(k);if(b)b.count++;else this.buckets.set(k,{cx:(Math.floor(p.x/bucket)+.5)*bucket,cz:(Math.floor(p.z/bucket)+.5)*bucket,start:i,count:1})});
+  sorted.forEach((p,i)=>{m.compose(pos.set(p.x,0,p.z),q.setFromAxisAngle(up,p.yaw),scale.set(p.width,p.height,p.depth??p.width));m.toArray(this.matrices,i*16);this.data[i*2]=p.tile;this.data[i*2+1]=p.rank;const k=key(p),b=this.buckets.get(k);if(b)b.count++;else this.buckets.set(k,{cx:(Math.floor(p.x/bucket)+.5)*bucket,cz:(Math.floor(p.z/bucket)+.5)*bucket,start:i,count:1})});
   geometry.setAttribute('gcData',new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1,sorted.length)*2),2).setUsage(THREE.DynamicDrawUsage));
   this.mesh=new THREE.InstancedMesh(geometry,material,Math.max(1,sorted.length));this.mesh.name=name;this.mesh.count=0;this.mesh.frustumCulled=false;this.mesh.castShadow=false;this.mesh.receiveShadow=true;this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.mesh.visible=false;
  }
