@@ -9,6 +9,7 @@ import {CoverageGrid,routeDistanceGrid,planGroundCover,PlantField,plantMaterial,
 import {expressLawnZone,FEET} from '../src/presentation/harbor-set-dressing';
 import {sampleRoad} from '../src/course/environment';
 import {planMassing,planGroves,hedgeBlock,groveMaterial,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from '../src/presentation/harbor-massing';
+import {warehouseDetail,dressKitBuildings,shadeFacades,rollerDoor,MODULE_FACADE} from '../src/presentation/harbor-buildings';
 import {TREE_LINE_ATLAS,speedDressingURLs} from '../src/presentation/p11-assets';
 
 const harbor=JSON.parse(readFileSync('public/assets/harbor/route.json','utf8')) as CourseRoute;
@@ -101,4 +102,18 @@ test('massing: hedge runs on straights only, a few metres behind the barriers; g
  assert.ok(s.vertexShader.includes('objectNormal=vec3(0.,1.,0.)'),'shaded as the ground is, so night darkens it like the rest');
  assert.ok(speedDressingURLs('harbor').includes(TREE_LINE_ATLAS)&&speedDressingURLs('express').includes(TREE_LINE_ATLAS));
  assert.ok((JSON.parse(readFileSync('demo-assets.json','utf8')).assets as string[]).includes(TREE_LINE_ATLAS.slice(1)),'the live build ships the tree atlas');
+});
+
+test('buildings: warehouse detail merged into the kit primitives, inside its walls by a few centimetres; facade shading chains',()=>{
+ const detail=warehouseDetail();let tris=0;
+ for(const g of Object.values(detail)){g.computeBoundingBox();const b=g.boundingBox!;assert.ok(b.max.x<=12.4&&b.min.x>=-12.4&&b.min.z>=-11.25&&b.max.z<=11.25&&b.max.y<=7.6&&b.min.y>=-1e-6,'within 0.25 m of the warehouse walls');tris+=g.getIndex()!.count/3}
+ assert.ok(tris>400&&tris<1200,`${tris} triangles a warehouse`);assert.equal(rollerDoor(0,4,0,4,0,10).getIndex()!.count/3,40);
+ const kit=new THREE.Group(),stucco=new THREE.MeshStandardMaterial({name:'Quality_Mineral_Stucco'}),alu=new THREE.MeshStandardMaterial({name:'Quality_Aluminum'});
+ const wall=new THREE.Mesh(new THREE.BoxGeometry(24,7.5,22),stucco);wall.name='kit_warehouse__Quality_Mineral_Stucco';const trim=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),alu);trim.name='kit_warehouse__Quality_Aluminum';kit.add(wall,trim);
+ const report=dressKitBuildings(kit);assert.equal(report.taggedFacades,1);assert.ok(trim.geometry.getIndex()!.count/3>12+100,'doors and pipes joined the aluminium primitive (no new mesh)');assert.equal(kit.children.length,2);
+ assert.deepEqual(Array.from(wall.geometry.getAttribute('facade').array.slice(0,2)),MODULE_FACADE.warehouse);
+ const facades=shadeFacades(kit,true);assert.deepEqual(facades,{concrete:1,glass:0});
+ const s={uniforms:{} as Record<string,{value:number}>,vertexShader:'void main(){\n#include <project_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <emissivemap_fragment>\n}'};stucco.onBeforeCompile(s as never,undefined as never);
+ assert.ok(s.fragmentShader.includes('fcSeam')&&s.fragmentShader.includes('totalEmissiveRadiance+=fcOn')&&s.uniforms.facadeNight.value===1);
+ assert.ok(stucco.customProgramCacheKey().endsWith('|harbor-facade-v1'));
 });

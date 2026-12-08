@@ -1,7 +1,7 @@
 import * as THREE from 'three';import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {loadTrackside,planTrackside,type TracksidePlan} from '../presentation/trackside';
 import {loadRaceAsphalt} from '../presentation/race-asphalt';import {loadRoadDecals} from '../presentation/road-decals';import {loadKTX2} from '../presentation/ktx2';import {SURFACE_SETS} from '../presentation/surface-assets';
-import {EXPRESS_ROUTE,EXPRESS_DESIGN} from './route';import {sampleRoad} from '../course/environment';
+import {EXPRESS_ROUTE,EXPRESS_DESIGN} from './route';import {dressKitBuildings} from '../presentation/harbor-buildings';import {sampleRoad} from '../course/environment';
 export type ExpressPlacement={module:string;x:number;z:number;yaw:number;scale:number};
 /** Editable instance layout reuses current authored Harbor kit, not old route geometry. */
 export const EXPRESS_PLACEMENTS:ExpressPlacement[]=[{module:'gantry',x:0,z:-24,yaw:0,scale:1.4},{module:'terminal',x:43,z:-35,yaw:-Math.PI/2,scale:1.2}];
@@ -72,6 +72,7 @@ export function expressWaterMaterial(preset:'day'|'night'){
 export async function loadExpressPresentation(scene:THREE.Scene,preset:'day'|'night'='day',renderer?:THREE.WebGLRenderer,lampsOn=preset==='night',wet=false){
  const root=new THREE.Group();root.name='Harbor_Express_layout_v1';const loader=new GLTFLoader(),textures=new THREE.TextureLoader();
  const [kit,logo,asphalt,normal,rough,grass,grassNormal,concrete]=await Promise.all([loader.loadAsync('/assets/showcase-quality/kit.glb'),loader.loadAsync('/assets/brand/slingmods-sign.glb'),textures.loadAsync('/assets/showcase-quality/textures/p06c_asphalt_Diffuse.jpg'),textures.loadAsync('/assets/showcase-quality/textures/p06c_asphalt_nor_gl.jpg'),textures.loadAsync('/assets/showcase-quality/textures/p06c_asphalt_Rough.jpg'),textures.loadAsync('/assets/showcase-quality/textures/leafy_grass_Diffuse.jpg'),textures.loadAsync('/assets/showcase-quality/textures/leafy_grass_nor_gl.jpg'),renderer?loadKTX2(renderer,SURFACE_SETS.concrete.urls[0],{srgb:true}).catch(()=>undefined):undefined]);
+ dressKitBuildings(kit.scene);// graphics pass 5: warehouse detail merged into the kit's primitives (no new draws)
  asphalt.colorSpace=grass.colorSpace=THREE.SRGBColorSpace;for(const t of[asphalt,normal,rough,grass,grassNormal]){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4}grass.repeat.set(160,160);
  const materials={road:new THREE.MeshStandardMaterial({map:asphalt,normalMap:normal,roughnessMap:rough,roughness:.9,normalScale:new THREE.Vector2(.35,.35)}),runoff:new THREE.MeshStandardMaterial({color:'#aaa293',roughness:1}),white:new THREE.MeshStandardMaterial({color:'#ede4ca',roughness:.8}),red:new THREE.MeshStandardMaterial({color:'#a82620',roughness:.8}),ground:expressLandMaterial(grass,grassNormal,concrete,wet),rail:new THREE.MeshStandardMaterial({color:'#afb5b6',metalness:.35,roughness:.6})};const sea=expressWaterMaterial(preset);
  const add=(g:THREE.BufferGeometry,m:THREE.Material,name:string)=>{const mesh=new THREE.Mesh(g,m);mesh.name=name;mesh.receiveShadow=true;root.add(mesh);return mesh};

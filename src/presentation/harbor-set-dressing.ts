@@ -3,6 +3,7 @@ import type {CourseRoute} from '../course/environment';
 import type {GraphicsQuality} from './graphics-settings';
 import {dressHarborBarriers} from './harbor-barriers';
 import {rasterizeGround,planGroundCover,plantMaterial,crossedCards,PlantField,grassAtlas,GROUND_COVER_PRESET,type CoverSite} from './harbor-ground-cover';
+import {shadeFacades} from './harbor-buildings';
 import {planMassing,planGroves,hedgeBlock,groveCard,groveMaterial,loadGroveAtlas,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from './harbor-massing';
 
 /**
@@ -39,7 +40,7 @@ const groveLand={harbor:(x:number,_z:number)=>x>-20||x>-385&&x<-100,express:(x:n
 
 export async function loadSetDressing(renderer:THREE.WebGLRenderer,options:SetDressingOptions){
  const {place,route,root}=options,started=performance.now();
- const barriers=place==='harbor'?dressHarborBarriers(root,route):undefined;
+ const barriers=place==='harbor'?dressHarborBarriers(root,route):undefined,facades=shadeFacades(root,options.night);
  // Ground cover: the lawn is read from the scene itself (turf vs paving, road, roofs and water), then planted.
  const grid=rasterizeGround(root,routeBounds(route,PLANT_BAND+6),.5,place==='express'?(mesh)=>mesh.name==='Express_land'?1:2:undefined);
  const site:CoverSite={lawn:place==='express'?(x,z)=>grid.lawn(x,z)&&expressLawnZone(x,z)&&!(x>11.8&&x<13.2):(x,z)=>grid.lawn(x,z),edge:(x,z)=>grid.edge(x,z,.6)||place==='express'&&!expressLawnZone(x+.6,z)||place==='express'&&!expressLawnZone(x-.6,z),feet:FEET[place],palms:palmBases(root)};
@@ -58,7 +59,7 @@ export async function loadSetDressing(renderer:THREE.WebGLRenderer,options:SetDr
    mid.time.value=shared.time.value;mid.wind.value=reduced?0:.25;mid.range.value=MASSING_PRESET[quality].range;
    drawn=cover.update(camera,quality);hedges.update(camera,quality);shrubs.update(camera,quality);trees.update(camera,quality);
   },
-  inspect:()=>({version:'set-dressing-v1',place,planMs,barriers:barriers?{replaced:barriers.replaced,keptKerbTriangles:barriers.keptKerbTriangles,addedTriangles:barriers.addedTriangles,retiredSeamDraws:barriers.retiredSeamDraws}:null,groundCover:{planned:plants.length,drawn,palmRings:site.palms.length},massing:{hedges:massing.hedges.length,shrubs:massing.shrubs.length,trees:groves.length,drawn:[hedges.mesh.count,shrubs.mesh.count,trees.mesh.count]}}),
+  inspect:()=>({version:'set-dressing-v1',place,planMs,barriers:barriers?{replaced:barriers.replaced,keptKerbTriangles:barriers.keptKerbTriangles,addedTriangles:barriers.addedTriangles,retiredSeamDraws:barriers.retiredSeamDraws}:null,groundCover:{planned:plants.length,drawn,palmRings:site.palms.length},facades,massing:{hedges:massing.hedges.length,shrubs:massing.shrubs.length,trees:groves.length,drawn:[hedges.mesh.count,shrubs.mesh.count,trees.mesh.count]}}),
   dispose(){if(disposed)return;disposed=true;barriers?.stencil?.dispose();barriers?.material?.dispose();cover.dispose();hedges.dispose();shrubs.dispose();trees.dispose();shared.material.dispose();mid.material.dispose();treeMaterial.dispose();groveAtlas.dispose();atlas.dispose()},
  };
 }

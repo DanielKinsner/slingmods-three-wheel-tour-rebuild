@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {loadBranding} from './branding';
+import {dressKitBuildings} from './harbor-buildings';
 import {createHarborWater,createBoatBob,harborWaterGeometry,type HarborWaterOptions} from './harbor-water';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -24,6 +25,8 @@ export function batchPlacements<P extends{module:string;position:number[]}>(layo
 export async function loadShowcaseHarbor(scene:THREE.Scene,legacyHarbor:THREE.Object3D,preset:'day'|'night',stage:'sample'|'full'='full',water:HarborWaterOptions={}){
  const loader=new GLTFLoader();
  const [kit,foundation,layout,branding]=await Promise.all([loadBoundAsset(loader,prefix+'kit.glb'),loadBoundAsset(loader,prefix+'foundation.glb'),fetch(prefix+'scene-layout.json').then(r=>{if(!r.ok)throw Error('Environment layout unavailable');return r.json() as Promise<Layout>}),loadBranding('harbor',loader)]);
+ // Graphics pass 5: warehouse doors, fascia and downpipes merged into the kit's own primitives, facade tags (no new draws).
+ dressKitBuildings(kit.scene);
  const root=new THREE.Group();root.name='Harbor_'+layout.version;scene.add(root);root.add(foundation.scene,branding);
  // Remove superseded batches from preparation traversal, not just drawing: otherwise the
  // loading prewarm would upload all hidden legacy textures in addition to the new scene.
