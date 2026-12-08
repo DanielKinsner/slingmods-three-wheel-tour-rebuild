@@ -3,7 +3,7 @@ import {projectRoad,type CourseRoute} from '../course/environment';
 import type {GraphicsQuality} from './graphics-settings';
 import type {GroundCaster} from './ground-light';
 import {dressHarborBarriers} from './harbor-barriers';
-import {rasterizeGround,planGroundCover,plantMaterial,crossedCards,PlantField,grassAtlas,GROUND_COVER_PRESET,type CoverSite,type Plant} from './harbor-ground-cover';
+import {rasterizeGround,planGroundCover,plantMaterial,crossedCards,shrubCards,PlantField,grassAtlas,GROUND_COVER_PRESET,type CoverSite,type Plant} from './harbor-ground-cover';
 import {shadeFacades} from './harbor-buildings';
 import {LOT as GYMKHANA_LOT} from '../game/gymkhana';
 import {planMassing,planGroves,hedgeBlock,groveCard,groveMaterial,loadGroveAtlas,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from './harbor-massing';
@@ -16,7 +16,7 @@ import {planMassing,planGroves,hedgeBlock,groveCard,groveMaterial,loadGroveAtlas
 export type SetDressingOptions={place:'harbor'|'express';route:CourseRoute;root:THREE.Object3D;night:boolean};
 /** Barrier or rail feet, lawn side, as centre-line distance (m): Harbor barriers sit at 10 m, Express rails at 11.2 m. */
 export const FEET:Record<SetDressingOptions['place'],[number,number]>={harbor:[10.26,11.3],express:[11.45,12.5]};
-const PLANT_BAND=40;
+const PLANT_BAND=50;
 
 /** GLSL mod for negative numbers, as the Express land shader uses it. */
 const glslMod=(a:number,b:number)=>a-b*Math.floor(a/b);
@@ -82,7 +82,7 @@ export async function loadSetDressing(renderer:THREE.WebGLRenderer,options:SetDr
  const cover=new PlantField(plants,crossedCards(2),shared.material,GROUND_COVER_PRESET,place+'_ground_cover');root.add(cover.mesh);
  // Horizon and massing: hedge runs and shrub groups behind the barriers, eucalyptus groves on the far land.
  const massing=planMassing(route,site,HEDGE_OFFSET[place]),mid=plantMaterial(atlas);
- const hedges=new PlantField(massing.hedges,hedgeBlock(),mid.material,MASSING_PRESET,place+'_hedges',40),shrubs=new PlantField(massing.shrubs,crossedCards(3),mid.material,MASSING_PRESET,place+'_shrubs',40);
+ const hedges=new PlantField(massing.hedges,hedgeBlock(),mid.material,MASSING_PRESET,place+'_hedges',40),shrubs=new PlantField(massing.shrubs,shrubCards(3),mid.material,MASSING_PRESET,place+'_shrubs',40);
  const inGrid=(x:number,z:number)=>x>grid.x0&&z>grid.z0&&x<grid.x0+grid.cols*grid.cell&&z<grid.z0+grid.rows*grid.cell;
  const groves=planGroves(route,[...GROVE_AREA[place]],(x,z)=>inGrid(x,z)?site.lawn(x,z):groveLand[place](x,z),buildingSpots(root)),groveAtlas=await loadGroveAtlas(renderer),treeMaterial=groveMaterial(groveAtlas);
  const trees=new PlantField(groves,groveCard(),treeMaterial,GROVE_PRESET,place+'_tree_line',80);root.add(hedges.mesh,shrubs.mesh,trees.mesh);

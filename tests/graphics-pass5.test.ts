@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type {CourseRoute} from '../src/course/environment';
 import {BARRIER_PROFILE,jerseyBarrierGeometry,roadSideOf,barrierMaterial} from '../src/presentation/harbor-barriers';
 import {projectRoad} from '../src/course/environment';
-import {CoverageGrid,routeDistanceGrid,planGroundCover,PlantField,plantMaterial,crossedCards,GROUND_COVER_PRESET,GRASS_TILES,TILE} from '../src/presentation/harbor-ground-cover';
+import {CoverageGrid,routeDistanceGrid,planGroundCover,PlantField,plantMaterial,crossedCards,shrubCards,GROUND_COVER_PRESET,GRASS_TILES,TILE} from '../src/presentation/harbor-ground-cover';
 import {expressLawnZone,expressPlantable,FEET,groundCasters} from '../src/presentation/harbor-set-dressing';
 import {EXPRESS_ROUTE} from '../src/express/route';
 import {LOT} from '../src/game/gymkhana';
@@ -56,7 +56,7 @@ test('ground cover: the lawn is read top-down from the scene, and distance to th
 test('ground cover: planted only behind the barriers, densest at the feet, the same every run',()=>{
  const palms=[{x:-16,z:-120},{x:-16,z:-60}],site={lawn:()=>true,edge:()=>false,feet:FEET.harbor,palms};
  const plants=planGroundCover(harbor,site,30),again=planGroundCover(harbor,site,30);
- assert.deepEqual(plants.slice(0,50),again.slice(0,50));assert.ok(plants.length>8000&&plants.length<60000,`${plants.length} plants on an all-lawn Harbor`);
+ assert.deepEqual(plants.slice(0,50),again.slice(0,50));assert.ok(plants.length>8000&&plants.length<90000,`${plants.length} plants on an all-lawn Harbor (pass 5b: denser fringe, open-lawn tufts)`);
  let nearest=Infinity,feet=0,open=0;for(const p of plants.filter((_,i)=>i%7===0)){const d=projectRoad(harbor,p.x,p.z).distance;nearest=Math.min(nearest,d);if(d<=FEET.harbor[1])feet++;else if(d>20&&d<=30)open++}
  assert.ok(nearest>=FEET.harbor[0]-.75,`nothing on the drivable side of the barriers (nearest ${nearest.toFixed(2)} m)`);
  assert.ok(feet/1.05>open/10*3,'the barrier feet carry several times the open-lawn density');
@@ -136,6 +136,23 @@ test('Express set dressing keeps out of the walled Gymkhana Lot (drivable in ?gy
  const massing=planMassing(EXPRESS_ROUTE,site,HEDGE_OFFSET.express),groves=planGroves(EXPRESS_ROUTE,[-860,-1460,15,460],(x,z)=>x<11&&expressPlantable(x,z),[]);
  assert.ok(massing.shrubs.length>500&&groves.length>500,'Express is still planted');
  for(const [name,list] of [['ground cover',planGroundCover(EXPRESS_ROUTE,site)],['hedges',massing.hedges],['shrubs',massing.shrubs],['trees',groves]] as const)assert.equal(list.filter(inLot).length,0,name);
+});
+
+test('pass 5b warehouses: no clerestory band of our own (it ran into the kit windows, one long blue strip on Express)',()=>{
+ assert.ok(!('Quality_Glazing' in warehouseDetail()));assert.ok(Object.keys(warehouseDetail()).length===2);
+});
+
+// Graphics pass 5b: Harbor vegetation refinement.
+const shaderOf=(m:THREE.Material)=>{const s={uniforms:{} as Record<string,unknown>,vertexShader:'void main(){\n#include <uv_vertex>\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <normal_fragment_begin>\n#include <aomap_fragment>\n}'};m.onBeforeCompile(s as never,undefined as never);return s};
+
+test('pass 5b grass and shrubs: lawn-coloured blades, a denser taller fringe, open-lawn tufts, rounded leafy shrubs, turf sheen',()=>{
+ for(const t of[TILE.short,TILE.medium,TILE.wild,TILE.flowering]){const g=GRASS_TILES[t];for(const c of[g.base,g.tip])assert.ok(c[1]>c[0]&&c[2]<c[1]*.55,`tile ${t} is lawn green`);assert.ok(g.dry<=.1)}
+ const site={lawn:()=>true,edge:()=>false,feet:FEET.harbor,palms:[]},plants=planGroundCover(harbor,site,30);
+ const at=(p:{x:number;z:number})=>projectRoad(harbor,p.x,p.z).distance,feet=plants.filter(p=>at(p)<=FEET.harbor[1]);
+ assert.ok(feet.length/harbor.length/2>4,`${(feet.length/harbor.length/2).toFixed(1)} fringe tufts a metre of barrier`);assert.ok(feet.filter(p=>p.height>=.45).length/feet.length>.9,'taller at the feet (a few open-lawn tufts from the next cell stray in)');
+ const open=plants.filter(p=>p.width>=.8&&p.height<=.375&&at(p)>20);assert.ok(open.length/(harbor.length*2*10)>.08,'low tufts across the open lawn');
+ const g=shrubCards(3),y=g.getAttribute('position'),n=g.getAttribute('normal');for(let i=0;i<y.count;i++)assert.ok(y.getY(i)>.5?n.getY(i)>.6:n.getY(i)<0,'shrub normals round off: up at the top, out and down at the foot');
+ assert.ok(shaderOf(plantMaterial(new THREE.Texture()).material).fragmentShader.includes('indirectSpecular*=.3'),'plants lose the sky sheen like the turf');
 });
 
 test('pass 5b warehouses: no clerestory band of our own (it ran into the kit windows, one long blue strip on Express)',()=>{

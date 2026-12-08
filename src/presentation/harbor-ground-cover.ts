@@ -22,13 +22,13 @@ export function seeded(seed:number){let s=seed>>>0;return()=>{s=(Math.imul(s,166
 type Rgb=[number,number,number];
 /** Blade recipe per tile: count, height and spread (fractions of the tile), lean, base and tip colours (sRGB 0-255), plume or flower heads. */
 export const GRASS_TILES:{blades:number;height:[number,number];spread:number;lean:number;width:number;base:Rgb;tip:Rgb;dry:number;heads?:'plume'|'flower'|'seed'}[]=[
- {blades:70,height:[.32,.62],spread:.34,lean:.22,width:.018,base:[44,58,26],tip:[104,122,54],dry:.06},
- {blades:60,height:[.45,.85],spread:.3,lean:.28,width:.016,base:[46,60,28],tip:[112,128,58],dry:.18},
- {blades:42,height:[.5,.95],spread:.38,lean:.35,width:.012,base:[52,64,30],tip:[128,134,70],dry:.3,heads:'seed'},
+ {blades:84,height:[.32,.62],spread:.36,lean:.22,width:.018,base:[30,44,16],tip:[70,90,34],dry:.02},
+ {blades:76,height:[.45,.85],spread:.32,lean:.28,width:.016,base:[32,46,17],tip:[76,96,36],dry:.05},
+ {blades:56,height:[.5,.95],spread:.38,lean:.35,width:.013,base:[34,48,18],tip:[88,102,40],dry:.1,heads:'seed'},
  {blades:70,height:[.6,.98],spread:.2,lean:.18,width:.011,base:[96,92,52],tip:[196,174,118],dry:0,heads:'plume'},
  {blades:90,height:[.25,.5],spread:.4,lean:.45,width:.012,base:[60,82,84],tip:[132,160,160],dry:0},
- {blades:55,height:[.3,.6],spread:.36,lean:.25,width:.017,base:[44,62,28],tip:[98,126,52],dry:.05,heads:'flower'},
- {blades:48,height:[.25,.55],spread:.36,lean:.38,width:.014,base:[92,86,48],tip:[176,158,98],dry:1},
+ {blades:62,height:[.3,.6],spread:.36,lean:.25,width:.017,base:[30,46,17],tip:[72,96,36],dry:.03,heads:'flower'},
+ {blades:56,height:[.25,.55],spread:.36,lean:.38,width:.014,base:[56,62,28],tip:[112,112,58],dry:.4},
  {blades:65,height:[.55,.95],spread:.24,lean:.3,width:.012,base:[70,40,40],tip:[150,96,82],dry:0,heads:'plume'},
 ];
 /** Draws the plant atlas: 4 x 2 grass tiles, then a row of leafy shrubs (each tile 256 px, base at the bottom). */
@@ -37,11 +37,11 @@ export function drawGrassAtlas(c:CanvasRenderingContext2D,size=256){
  GRASS_TILES.forEach((tile,t)=>{const ox=(t%4)*size,oy=Math.floor(t/4)*size,r=seeded(7919*(t+1));
   for(let i=0;i<tile.blades;i++){
    const h=(tile.height[0]+(tile.height[1]-tile.height[0])*r())*size*.96,bx=ox+size/2+(r()-.5)*2*tile.spread*size*.6,lean=(r()-.5)*2*tile.lean*size,w=tile.width*size*(.7+.6*r()),dry=r()<tile.dry;
-   const tip:Rgb=dry?[176,160,100]:tile.tip,mix=r(),col=(k:number)=>Math.round(tile.base[k]+(tip[k]-tile.base[k])*(.55+.45*mix));
+   const tip:Rgb=dry?[128,120,66]:tile.tip,mix=r(),col=(k:number)=>Math.round(tile.base[k]+(tip[k]-tile.base[k])*(.55+.45*mix));
    const by=oy+size-2,tx=bx+lean,ty=by-h,cx=bx+lean*.35,cy=by-h*.6,g=c.createLinearGradient(bx,by,tx,ty);g.addColorStop(0,`rgb(${tile.base.join(',')})`);g.addColorStop(1,`rgb(${col(0)},${col(1)},${col(2)})`);
    c.fillStyle=g;c.beginPath();c.moveTo(bx-w,by);c.quadraticCurveTo(cx-w*.6,cy,tx,ty);c.quadraticCurveTo(cx+w*.6,cy,bx+w,by);c.closePath();c.fill();
    if(tile.heads==='plume'&&r()<.55){c.fillStyle=`rgba(${tip.map(v=>Math.min(255,v+30)).join(',')},.95)`;c.beginPath();c.ellipse(tx,ty+h*.05,w*1.5,h*.075,Math.atan2(lean,h)*.8,0,Math.PI*2);c.fill()}
-   if(tile.heads==='seed'&&r()<.3){c.fillStyle='rgb(150,132,80)';c.beginPath();c.ellipse(tx,ty+h*.04,w*1.1,h*.06,0,0,Math.PI*2);c.fill()}
+   if(tile.heads==='seed'&&r()<.3){c.fillStyle='rgb(118,108,62)';c.beginPath();c.ellipse(tx,ty+h*.04,w*1.1,h*.06,0,0,Math.PI*2);c.fill()}
    if(tile.heads==='flower'&&r()<.3){c.fillStyle=r()<.5?'rgb(236,226,200)':'rgb(232,196,62)';c.beginPath();c.arc(tx,ty,w*1.35,0,Math.PI*2);c.fill()}
   }});
 }
@@ -49,7 +49,9 @@ export function drawGrassAtlas(c:CanvasRenderingContext2D,size=256){
 const LEAVES:[number,number,number][][]=[[[34,52,26],[52,74,34],[78,100,46]],[[38,56,30],[58,82,40],[92,116,54]],[[40,58,30],[62,86,42],[96,118,56]],[[46,62,40],[78,100,66],[120,140,96]]];
 /**
  * Third atlas row: 8 a clipped hedge face (full width, ragged top), 9 a rounded shrub, 10 a flowering shrub (bougainvillea
- * pinks), 11 a cordyline (spiky leaves on a short stem). Thousands of small leaves in three greens, darker inside.
+ * pinks), 11 a cordyline (spiky leaves on a short stem). The hedge face is thousands of small leaves in three greens,
+ * darker inside. The two leafy shrubs (pass 5b; the dotted versions read as dark spotted balls) are sprays of small
+ * pointed leaves inside a lobed, gappy outline, shaded smoothly: dark low and inside, lighter towards the top and edge.
  */
 export function drawShrubTiles(c:CanvasRenderingContext2D,size=256){
  const oy=size*2;
@@ -57,11 +59,28 @@ export function drawShrubTiles(c:CanvasRenderingContext2D,size=256){
   if(t===3){for(let i=0;i<46;i++){const a=-Math.PI/2+(r()-.5)*2.6,len=size*(.3+.35*r()),bx=ox+size/2,by=oy+size*.62,tx=bx+Math.cos(a)*len,ty=by+Math.sin(a)*len,w=size*.022,s=shades[Math.floor(r()*3)];
     c.fillStyle=`rgb(${s.join(',')})`;c.beginPath();c.moveTo(bx-w,by);c.quadraticCurveTo((bx+tx)/2-w,(by+ty)/2,tx,ty);c.quadraticCurveTo((bx+tx)/2+w,(by+ty)/2,bx+w,by);c.fill()}
    c.fillStyle='rgb(92,76,58)';c.fillRect(ox+size/2-size*.03,oy+size*.6,size*.06,size*.4);continue}
+  if(t===1||t===2){drawLeafyShrub(c,ox,oy,size,r,t===2);continue}
   const inside=(x:number,y:number)=>t===0?y>.16+.05*Math.sin(x*23)+.04*Math.sin(x*61):Math.hypot((x-.5)/.46,(y-.62)/.4)<1&&y<.97;
   for(let i=0;i<5200;i++){const x=r(),y=r();if(!inside(x,y))continue;const depth=t===0?Math.min(1,(y-.16)*3):Math.hypot((x-.5)/.46,(y-.62)/.4),shade=depth<.45&&r()<.7?2:depth>.8&&r()<.6?0:1,s=shades[shade],v=.85+.3*r();
    c.fillStyle=`rgb(${s.map(k=>Math.min(255,Math.round(k*v))).join(',')})`;c.beginPath();c.ellipse(ox+x*size,oy+y*size,size*.016,size*.009,r()*Math.PI,0,Math.PI*2);c.fill()}
   if(t===2)for(let i=0;i<260;i++){const x=r(),y=r();if(!inside(x,y)||y>.8)continue;c.fillStyle=r()<.7?'rgb(196,52,120)':'rgb(222,96,156)';c.beginPath();c.arc(ox+x*size,oy+y*size,size*.011,0,Math.PI*2);c.fill()}
  }
+}
+const SHRUB_GREENS:Rgb[]=[[28,44,19],[50,74,31],[80,108,45],[114,140,66]];
+function drawLeafyShrub(c:CanvasRenderingContext2D,ox:number,oy:number,size:number,r:()=>number,flowers:boolean){
+ const lobes=Array.from({length:7},(_,k)=>{const a=Math.PI*(.04+.92*k/6);return{x:.5+Math.cos(a)*.31*(.85+.3*r()),y:.6-Math.sin(a)*.3*(.85+.3*r()),r:.15+.07*r()}});lobes.push({x:.5,y:.64,r:.3});
+ const inside=(x:number,y:number)=>y<.985&&lobes.some(l=>Math.hypot(x-l.x,y-l.y)<l.r),leaves:{x:number;y:number;a:number;t:number}[]=[];
+ // Sprays: each leaf takes its nearest spray's offset, so the crown reads as clusters of light and shade, not one gradient.
+ const sprays=Array.from({length:16},()=>({x:.12+.76*r(),y:.25+.7*r(),o:(r()-.5)*.3}));
+ for(let i=0;i<3600;i++){const x=r(),y=r();if(!inside(x,y))continue;const out=Math.min(1,Math.hypot((x-.5)/.44,(y-.62)/.4));
+  let spray=sprays[0];for(const s of sprays)if(Math.hypot(s.x-x,s.y-y)<Math.hypot(spray.x-x,spray.y-y))spray=s;
+  leaves.push({x,y,a:Math.atan2(y-.66,x-.5)+(r()-.5)*1.3,t:Math.max(0,Math.min(1,.08+(1-y)*.55+out*.22+spray.o+(r()-.5)*.14))})}
+ leaves.sort((p,q)=>p.t-q.t);
+ const lerp=(a:Rgb,b:Rgb,k:number)=>a.map((v,i)=>Math.round(v+(b[i]-v)*k));
+ for(const l of leaves){const k=l.t*3,i=Math.min(2,Math.floor(k));c.fillStyle=`rgb(${lerp(SHRUB_GREENS[i],SHRUB_GREENS[i+1],k-i).join(',')})`;
+  c.beginPath();c.ellipse(ox+l.x*size,oy+l.y*size,size*.028,size*.011,l.a,0,Math.PI*2);c.fill()}
+ if(flowers)for(let i=0;i<90;i++){const x=r(),y=r();if(!inside(x,y)||y>.78||Math.hypot((x-.5)/.44,(y-.62)/.4)<.5)continue;const pink=r()<.6?'rgb(204,64,132)':'rgb(232,118,170)';
+  for(let k=0;k<5;k++){c.fillStyle=pink;c.beginPath();c.arc(ox+(x+(r()-.5)*.04)*size,oy+(y+(r()-.5)*.04)*size,size*.012,0,Math.PI*2);c.fill()}}
 }
 export function grassAtlas(){
  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=256*ATLAS_ROWS;const c=canvas.getContext('2d')!;drawGrassAtlas(c);drawShrubTiles(c);
@@ -140,14 +159,18 @@ export function planGroundCover(route:CourseRoute,site:CoverSite,band=40){
  for(let j=0;j<grid.rows;j++)for(let i=0;i<grid.cols;i++){
   const d=grid.dist[j*grid.cols+i];if(!(d>=site.feet[0]&&d<=band))continue;
   const cx=grid.x0+i,cz=grid.z0+j,feet=d<=site.feet[1];
-  // Fringe: up to five low tufts a square metre at the feet and paving edges, overlapping into a continuous unmown edge.
-  for(let k=0;k<5;k++){
+  // Fringe: up to eight tufts a square metre at the feet and paving edges (pass 5b: denser and taller), overlapping into a
+  // continuous unmown edge.
+  for(let k=0;k<8;k++){
    const x=cx+hash2(i,j,k*2+1),z=cz+hash2(i,j,k*2+2);if(!site.lawn(x,z))continue;
-   const edge=!feet&&site.edge(x,z),density=feet?4.2:edge?3:0;if(hash2(i,j,k+40)*5>=density)continue;
-   const pick=hash2(i,j,k+60);push(x,z,pick<.5?TILE.short:pick<.8?TILE.medium:pick<.92?TILE.dry:TILE.wild,.7,.42,k);
+   const edge=!feet&&site.edge(x,z),density=feet?6.5:edge?5:0;if(hash2(i,j,k+40)*8>=density)continue;
+   const pick=hash2(i,j,k+60);push(x,z,pick<.42?TILE.short:pick<.78?TILE.medium:pick<.9?TILE.wild:TILE.dry,.75,feet?.6:.52,k);
   }
+  // Open lawn (pass 5b): one low, wide tuft in about a third of the square metres near the road, a tenth far out, so the
+  // mown lawn breaks up instead of reading as one sheet from road height.
+  if(!feet&&hash2(i,j,130)<.34*Math.exp(-(d-site.feet[1])/28)+.1){const x=cx+hash2(i,j,131),z=cz+hash2(i,j,132);if(site.lawn(x,z))push(x,z,hash2(i,j,133)<.6?TILE.short:TILE.medium,1,.3,21)}
   // Clumps on the open lawn: a clump centre in this cell with a chance that falls off with distance from the road.
-  if(feet||hash2(i,j,90)>=.2*Math.exp(-(d-site.feet[1])/11)+.025)continue;
+  if(feet||hash2(i,j,90)>=.24*Math.exp(-(d-site.feet[1])/14)+.03)continue;
   const ox=cx+hash2(i,j,91),oz=cz+hash2(i,j,92);if(!site.lawn(ox,oz))continue;
   const n=3+Math.floor(hash2(i,j,93)*4),kind=hash2(i,j,94);
   for(let k=0;k<n;k++){const a=hash2(i,j,100+k)*Math.PI*2,r=.15+.45*hash2(i,j,120+k),x=ox+Math.cos(a)*r,z=oz+Math.sin(a)*r;if(!site.lawn(x,z))continue;
@@ -165,7 +188,9 @@ const GROUND_VERTEX=`attribute vec2 gcData;uniform float gcTime;uniform float gc
 ${FOLIAGE_TINT}`;
 /**
  * The shared plant material: atlas tile per instance, per-plant tint, up-facing lighting (cards are lit like the lawn they stand in, not edge-on), sway, and a shrink-out at the range
- * edge so plants never pop. Nothing emissive and no translucency: at night they darken with the lawn.
+ * edge so plants never pop. Nothing emissive and no translucency: at night they darken with the lawn. Pass 5b: the sky
+ * reflection and sun glint are cut like the turf's (they kept all of it, and at the driver's grazing angle that sheen read
+ * as pale, yellow-grey grass).
  */
 export function plantMaterial(map:THREE.Texture){
  const time={value:0},wind={value:1},range={value:60};
@@ -179,9 +204,9 @@ export function plantMaterial(map:THREE.Texture){
    transformed*=gcFade;
    vGcTint=foliageTint(gcOrigin.xz);`);
   shader.fragmentShader='varying vec3 vGcTint;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-   diffuseColor.rgb*=vGcTint;`).replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\n\tnormal=normalize(vNormal);');
+   diffuseColor.rgb*=vGcTint;`).replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\n\tnormal=normalize(vNormal);').replace('#include <aomap_fragment>','#include <aomap_fragment>\n\treflectedLight.indirectSpecular*=.3;reflectedLight.directSpecular*=.45;');
  };
- material.customProgramCacheKey=()=>'harbor-ground-cover-v1';
+ material.customProgramCacheKey=()=>'harbor-ground-cover-v2';
  return{material,time,wind,range};
 }
 /** Crossed vertical cards, base at y=0, 1 x 1; normals lean up so the cards light like the ground they grow from. */
@@ -191,6 +216,16 @@ export function crossedCards(planes=2){
   for(const [x,y,z,u,v] of[[-cx,0,-cz,0,0],[cx,0,cz,1,0],[-cx,1,-cz,0,1],[cx,1,cz,1,1]]){parts.push(x,y,z);normals.push(n.x,n.y,n.z);uvs.push(u,v)}
   index.push(k,k+1,k+2,k+1,k+3,k+2)}
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(parts,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));g.setIndex(index);return g;
+}
+/**
+ * Shrub cards (pass 5b): crossed vertical cards like crossedCards, but with normals that round off from the middle of
+ * the plant (out and down at the foot, up at the top, left and right across each card), so a shrub shades as a volume
+ * in the sun instead of one flat tone.
+ */
+export function shrubCards(planes=3){
+ const g=crossedCards(planes),p=g.getAttribute('position'),n=g.getAttribute('normal'),v=new THREE.Vector3();
+ for(let i=0;i<p.count;i++){v.set(p.getX(i)*1.3,p.getY(i)*1.6-.35,p.getZ(i)*1.3).normalize();n.setXYZ(i,v.x,v.y,v.z)}
+ return g;
 }
 
 /**
