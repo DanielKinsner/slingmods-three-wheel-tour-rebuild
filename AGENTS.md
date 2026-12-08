@@ -1,16 +1,24 @@
-# Graphics pass 4 (finishing) pushed; set dressing next (2026-12-08)
+# Graphics pass 5 (Harbor set dressing) pushed; vegetation refinement next (2026-12-08)
 
-Read `handoff/GRAPHICS-AUDIT.md`, "Pass 4 results" and its "Lead review". Owner chose a two-step plan: free fixes first
-(pass 4: zero new objects), then set dressing route by route, Harbor first (in progress). Pass 4 is shading only:
-jittered speed blur, anti-aliased puddle shorelines, a clouded Smoky Ridge sky, nearer haze on the Harbor day looks,
-Ridge road wear and a gravel shoulder, a toned-down Harbor lawn, Redstone foliage, ruts and berm. Draw calls and
-triangles are identical to `1aa9dd3` on every capture frame; 580 tests and `tsc --noEmit` pass.
+Read `handoff/GRAPHICS-AUDIT.md`, "Pass 4 results" and "Pass 5 results", each with its "Lead review". Owner's plan: free
+fixes first (pass 4: shading only, zero new objects, live), then set dressing route by route. Pass 5 dresses the Harbor
+district (Harbor and Express): jersey-profile barriers with stencils, grass fringes and clumps, hedge runs, shrub groups
+and eucalyptus groves on the horizon, warehouse doors, fascia and downpipes, and baked ground shade. Cost on High: +0
+draw calls on Harbor, +4 on Express, at most +23,232 triangles (Ultra +37,532). 590 tests and `tsc --noEmit` pass.
+Next: a Harbor vegetation refinement inside the same budget (the nearest grove trees are blocky imposters, shrubs read
+as dark balls, grass is sparse), then Smoky Ridge and Redstone set dressing.
 
-The owner authorized pushing `main` the same day ("nobody plays the live game"): pushes no longer wait for his sign-off
-on visuals, but tests and `tsc --noEmit` still gate every push. Still owed for pass 4: the quiet-PC speed A/B against
-`1aa9dd3` on High and Ultra (the owner plays on Ultra). The owner edits video on this PC: while he is editing, run the
-game sparingly (`scripts/graphics/capture-looks.mjs` only; no live game tab, nothing under `scripts/perf/`), and run
-heavy CPU steps at below-normal priority.
+Owner rules from this session: push `main` once tests and tsc pass, without waiting for his sign-off ("nobody plays the
+live game"); he plays on Ultra; he edits video on this PC, so while he edits run the game sparingly
+(`scripts/graphics/capture-looks.mjs` only, no live game tab, nothing under `scripts/perf/`) and run heavy CPU steps at
+below-normal priority.
+
+Still owed: the quiet-PC speed A/B for passes 4 and 5 on High and Ultra. The first attempt was cut short by a Windows
+Update restart and disturbed by another session's Rust build, so it produced no usable numbers. On the PC where it was
+prepared, the builds sit in the worktrees `../tour-ab-base` (`1aa9dd3`) and `../tour-ab-head` (`490240e`, pass 4 only:
+rebuild head for pass 5); the runner is the local `.tools/graphics/perf-ab-20261208.sh`. Each worktree holds
+`node_modules` and `public` as junctions to this checkout: remove those two junctions with `cmd /c rmdir` BEFORE
+`git worktree remove`, or the removal can delete the real folders.
 
 ---
 # Feel pass + graphics passes 1-3 live; quiet-PC A/B passed (2026-09-29)

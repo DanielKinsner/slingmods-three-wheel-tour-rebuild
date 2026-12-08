@@ -481,3 +481,15 @@ litter on the forest floor and along the new gravel shoulder; gravel scatter and
 posts and reflectors by the barrier-shader approach; a far ridge-line card ring at the horizon. Redstone: new butte
 meshes with ledges and talus (`scripts/build-rally-scenery.py`); berm stones along the graded edge; sparse dry grass and
 saltbush from the same plant field; scattered rocks with ground-light contact shade.
+
+**Lead review of pass 5 (same day).** Checked independently at `d1c8a0a`: `tsc --noEmit` clean and 590/590 tests on a
+fresh run; the census re-read from `p5-final` and `p5-final-ultra` against `p4-final3`, `review-p4` and `p5-base-ultra`
+(High: +0 draws on Harbor, +4 on Express, at most +23,232 triangles; Ultra at most +37,532; six passes on every frame);
+nothing under simulation, course, career, rally, ridge, game, signature or showroom changed, and routes and colliders
+are only read. One scope note: `dressKitBuildings` runs in `showcase.ts`, which the developer workbench also loads, so
+the warehouse detail appears there too. Honest size at full frame: clear on the barriers and on the horizon (the golden
+hour and night silhouettes read well); modest on the warehouses and the ground shade; the new vegetation is the weak
+part. The nearest grove trees are far-distance imposters shown large, so by day they read as pale, blocky cut-outs;
+shrub domes read as dark balls; the grass is sparse and paler than the lawn. Only about 15% of the triangle budget is
+used, so the next step is a vegetation refinement inside the same budget. Still owed: Low and Medium seen in a capture,
+and the quiet-PC speed A/B.
