@@ -4,6 +4,9 @@ import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
 import type {CourseRoute} from '../src/course/environment';
 import {BARRIER_PROFILE,jerseyBarrierGeometry,roadSideOf,barrierMaterial} from '../src/presentation/harbor-barriers';
+import {projectRoad} from '../src/course/environment';
+import {CoverageGrid,routeDistanceGrid,planGroundCover,PlantField,plantMaterial,crossedCards,GROUND_COVER_PRESET,GRASS_TILES,TILE} from '../src/presentation/harbor-ground-cover';
+import {expressLawnZone,FEET} from '../src/presentation/harbor-set-dressing';
 
 const harbor=JSON.parse(readFileSync('public/assets/harbor/route.json','utf8')) as CourseRoute;
 const shader=()=>({uniforms:{} as Record<string,unknown>,vertexShader:'void main(){\n#include <uv_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <lights_fragment_begin>\n#include <aomap_fragment>\n#include <opaque_fragment>\n}'});
@@ -34,4 +37,46 @@ test('Harbor barriers: drain slots, notches, stencils and tyre marks are shader 
  // The road side is the side nearer the centre line.
  const left=harbor.colliders.find(b=>b.id==='barrier-0--1')!,right=harbor.colliders.find(b=>b.id==='barrier-0-1')!;
  assert.equal(roadSideOf(left,harbor),-roadSideOf(right,harbor));
+});
+
+test('ground cover: the lawn is read top-down from the scene, and distance to the road from the centre line',()=>{
+ const grid=new CoverageGrid(0,0,10,10,.5);grid.triangle(0,0,10,0,0,10,1);grid.triangle(6,6,10,6,10,10,2);
+ assert.equal(grid.at(1,1),1);assert.equal(grid.at(9,9),2,'hard only where the second triangle is (the first stops at x+z=10)');assert.equal(grid.at(4.2,4.2),1);
+ assert.ok(grid.lawn(1,1)&&!grid.lawn(9.5,9.5));assert.ok(grid.edge(5.8,5.8,.6)===false&&grid.at(-1,-1)===0);
+ const d=routeDistanceGrid(harbor,20),[x,z]=harbor.centerline[100];assert.ok(d.at(x,z)<1);
+ const p=projectRoad(harbor,x+12,z);assert.ok(Math.abs(d.at(x+12,z)-p.distance)<1.2,'agrees with projectRoad within the 1 m cell');
+});
+
+test('ground cover: planted only behind the barriers, densest at the feet, the same every run',()=>{
+ const palms=[{x:-16,z:-120},{x:-16,z:-60}],site={lawn:()=>true,edge:()=>false,feet:FEET.harbor,palms};
+ const plants=planGroundCover(harbor,site,30),again=planGroundCover(harbor,site,30);
+ assert.deepEqual(plants.slice(0,50),again.slice(0,50));assert.ok(plants.length>8000&&plants.length<60000,`${plants.length} plants on an all-lawn Harbor`);
+ let nearest=Infinity,feet=0,open=0;for(const p of plants.filter((_,i)=>i%7===0)){const d=projectRoad(harbor,p.x,p.z).distance;nearest=Math.min(nearest,d);if(d<=FEET.harbor[1])feet++;else if(d>20&&d<=30)open++}
+ assert.ok(nearest>=FEET.harbor[0]-.75,`nothing on the drivable side of the barriers (nearest ${nearest.toFixed(2)} m)`);
+ assert.ok(feet/1.05>open/10*3,'the barrier feet carry several times the open-lawn density');
+ assert.ok(plants.some(p=>p.tile===TILE.feather||p.tile===TILE.fountain),'ornamental rings round palm bases');
+ assert.ok(plants.every(p=>p.height<1.6&&p.width<1.6),'low plants only: sightlines through corners stay open');
+});
+
+test('ground cover: presets (Low none), one alpha-tested draw without shadows, sway and range fade in the shader',()=>{
+ assert.equal(GROUND_COVER_PRESET.low.share,0);assert.ok(GROUND_COVER_PRESET.medium.share<GROUND_COVER_PRESET.high.share&&GROUND_COVER_PRESET.high.share<=GROUND_COVER_PRESET.ultra.share);
+ assert.ok(GROUND_COVER_PRESET.medium.range<GROUND_COVER_PRESET.high.range&&GROUND_COVER_PRESET.high.range<GROUND_COVER_PRESET.ultra.range);
+ assert.equal(GRASS_TILES.length,8,'4 x 2 procedural atlas');
+ const plants=Array.from({length:400},(_,i)=>({x:(i%20)*3,z:Math.floor(i/20)*3,yaw:0,width:.6,height:.4,tile:i%8,rank:(i*.618)%1}));
+ const shared=plantMaterial(new THREE.Texture()),field=new PlantField(plants,crossedCards(2),shared.material,GROUND_COVER_PRESET,'test');
+ assert.equal(field.mesh.castShadow,false);assert.ok(shared.material.alphaTest>0&&shared.material.alphaToCoverage&&!shared.material.transparent,'alpha tested, never blended');
+ assert.equal(field.update(new THREE.Vector3(30,1,30),'low'),0);assert.equal(field.mesh.visible,false);
+ const high=field.update(new THREE.Vector3(30,1,30),'high'),ultra=field.update(new THREE.Vector3(30,1,30),'ultra'),medium=field.update(new THREE.Vector3(30,1,30),'medium');
+ assert.ok(medium<high&&high<ultra&&ultra<=400,`${medium} < ${high} < ${ultra}`);
+ assert.ok(field.update(new THREE.Vector3(5000,1,5000),'ultra')===0,'nothing drawn far from the camera');
+ const s={uniforms:{} as Record<string,unknown>,vertexShader:'void main(){\n#include <uv_vertex>\n#include <begin_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <normal_fragment_begin>\n}'};shared.material.onBeforeCompile(s as never,undefined as never);
+ assert.ok(s.vertexShader.includes('transformed*=gcFade')&&s.vertexShader.includes('gcWind')&&'gcWind' in s.uniforms);
+ shared.wind.value=0;assert.equal((s.uniforms.gcWind as {value:number}).value,0,'reduced motion stops the sway (same uniform)');
+ field.dispose();
+});
+
+test('Express lawn mirrors the land shader: no plants on the quay apron or in the warehouse yards',()=>{
+ assert.equal(expressLawnZone(20,-300),false,'quay apron');assert.equal(expressLawnZone(-42,-58),false,'yard round the inner warehouses (centred on each, z = -58 - 94 i)');assert.equal(expressLawnZone(-42,-105),true,'lawn between two yards');
+ assert.equal(expressLawnZone(-20,-500),true);assert.equal(expressLawnZone(-42,-900),true,'yards stop at z -745');
+ assert.ok(FEET.express[0]>11.2,'behind the 11.2 m rail line');assert.ok(FEET.harbor[0]>10.23,'behind the barrier face');
 });
