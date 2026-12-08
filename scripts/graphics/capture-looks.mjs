@@ -45,7 +45,7 @@ try{
  for(const slot of SLOTS){
   const context=await browser.newContext({viewport:{width:1600,height:900},deviceScaleFactor:1});
   await context.addInitScript(()=>{localStorage.setItem('slingmods-race-films','off')});
-  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text()+(/^Failed to load resource/.test(m.text())&&m.location().url?': '+new URL(m.location().url).pathname:''))});
   await page.goto(`${base}/?${slot.query}&quality=${quality}&test=1&profile=1&clock=controlled`,{timeout:120000});
   await page.waitForFunction(()=>window.__EXPRESS?.ready||document.querySelector('.preview-recovery'),null,{timeout:180000});
   assert.equal(await page.locator('.preview-recovery').count(),0,slot.id+' opened recovery');
