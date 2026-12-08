@@ -4,7 +4,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {RIDGE_ROUTE,RIDGE_DESIGN,RIDGE_SURFACES,ridgePoint,ridgeRibbon,ridgeCrossHeight,type RidgeMeshData} from './route';
 import {sampleRoad,projectRoad} from '../course/environment';
 import {RIDGE_ASSETS} from './assets';
-import {loadRidgeForest} from './forest';
+import {loadRidgeForest,SCENERY_NOISE} from './forest';
 import type {GroundCaster} from '../presentation/ground-light';
 import type {GraphicsQuality} from '../presentation/graphics-settings';
 export {RIDGE_ASSETS} from './assets';
@@ -138,6 +138,40 @@ export function loadRidgeAtmosphere(scene:THREE.Scene,renderer:THREE.WebGLRender
   }`,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,fog:false}));disc.name='Ridge_sun_disc';disc.frustumCulled=false;disc.renderOrder=-1;disc.onBeforeRender=(_r,_s,camera)=>{at.setFromMatrixPosition(camera.matrixWorld);turn.setFromRotationMatrix(camera.matrixWorld);disc!.matrixWorld.compose(at.addScaledVector(sun,2000),turn,unit)};scene.add(disc)}
  return{inspect:()=>scene.userData.outdoorEnvironment,dispose(){if(scene.background===tex)scene.background=null;if(scene.environment===probe.texture)scene.environment=null;tex.dispose();probe.dispose();if(disc){disc.removeFromParent();disc.geometry.dispose();(disc.material as THREE.Material).dispose()}}};
 }
+/** Graphics pass 4, shader only: |offset| (m) of the tyre-polished tracks, two per lane (lane centre 3 m, +-0.85 m), and
+ *  where the asphalt starts fraying into gravel dust before its 6 m edge. */
+export const RIDGE_WHEEL_TRACKS=[2.15,3.85],RIDGE_EDGE_DUST=[5.05,5.95];
+/**
+ * Smoky Ridge asphalt (the route UVs are metres/5 across and along): tyre-polished wheel tracks (darker, smoother), broad
+ * tone drift, rectangular repairs of newer asphalt, sealed transverse cracks, and gravel dust that frays the last half
+ * metre into the shoulder. Chains with ground-light.ts (baked shade, headlight pools). No new texture.
+ */
+export function ridgeRoadFinish(road:THREE.MeshStandardMaterial,night=false){
+ road.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec2 vRidgeRoad;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\n\tvRidgeRoad=uv*5.;');
+  shader.fragmentShader='varying vec2 vRidgeRoad;\n'+SCENERY_NOISE+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+   float rgOff=abs(vRidgeRoad.x),rgS=vRidgeRoad.y;
+   float rgTrack=exp(-pow((abs(rgOff-3.)-.85)/.32,2.))*(.7+.3*rgNoise(vec2(rgS/14.,vRidgeRoad.x)));
+   vec2 rgGrid=vec2(rgS/9.,(vRidgeRoad.x+6.)/3.),rgIn=fract(rgGrid);float rgEdge=min(min(rgIn.x,1.-rgIn.x)*9.,min(rgIn.y,1.-rgIn.y)*3.)-.35,rgEw=fwidth(rgEdge)+1e-4;
+   float rgPatch=step(.8,rgHash(floor(rgGrid)+.37))*smoothstep(-rgEw,rgEw,rgEdge);
+   float rgCell=floor(rgS/13.),rgC=(fract(rgS/13.)-.5+.07*sin(vRidgeRoad.x*1.3+rgHash(vec2(rgCell,4.))*6.))*13.,rgW=fwidth(rgC)+1e-4;
+   float rgCrack=step(.55,rgHash(vec2(rgCell,9.)))*clamp((.0125-abs(rgC))/rgW+.5,0.,1.)*min(1.,.025/rgW);
+   float rgN=rgNoise(vec2(rgS*1.7,vRidgeRoad.x*2.3)),rgDust=smoothstep(${RIDGE_EDGE_DUST[0].toFixed(2)},${RIDGE_EDGE_DUST[1].toFixed(2)},rgOff+(rgN-.5)*.6);
+   diffuseColor.rgb=mix(diffuseColor.rgb*(.93+.14*rgNoise(vec2(rgS/23.,vRidgeRoad.x/7.)))*(1.-rgTrack*.13)*(1.-rgPatch*.2)*(1.-rgCrack*.6),vec3(.20,.16,.13)*(${night?'.6':'1.'}*(.8+.4*rgN)),rgDust*.7);`)
+   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n\troughnessFactor*=(1.-rgTrack*.28)*(1.-rgPatch*.08)*(1.+rgDust*.08);');
+ };
+ road.customProgramCacheKey=()=> 'ridge-road-v1-'+night;
+}
+/** Edge lines and centre dashes take the aggregate's grain and wear through to the asphalt in patches (pass 4). */
+export function ridgePaintWear(paint:THREE.MeshStandardMaterial,asphalt:THREE.Texture,key:string){
+ paint.onBeforeCompile=shader=>{shader.uniforms.ridgeAsphalt={value:asphalt};
+  shader.vertexShader='varying vec3 vRidgePaint;\n'+shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n\tvRidgePaint=(modelMatrix*vec4(transformed,1.)).xyz;');
+  shader.fragmentShader='varying vec3 vRidgePaint;uniform sampler2D ridgeAsphalt;\n'+SCENERY_NOISE+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+   vec3 rpAsphalt=texture2D(ridgeAsphalt,vRidgePaint.xz*.5).rgb;float rpGrain=dot(rpAsphalt,vec3(.333))/.11;
+   float rpWear=smoothstep(.5,.85,rgNoise(vRidgePaint.xz*vec2(1.1,1.4))*.7+rgNoise(vRidgePaint.xz*7.)*.3);
+   diffuseColor.rgb=mix(diffuseColor.rgb*clamp(.8+.2*rpGrain,.7,1.15),rpAsphalt,rpWear*.65);`);
+ };paint.customProgramCacheKey=()=>'ridge-paint-v1-'+key;
+}
 /** Call after harborLighting to retain its exact lighting budget and dynamic follow. */
 /** Graphics pass 1: a late sun that outweighs the sky fill so tree shade reads (day 3.3 / 0.6), and a true blue hour where
  *  the sky glows and the ground drops away for the headlights (night 0.25 / 0.32). World sky reflections are trimmed in
@@ -152,6 +186,7 @@ export async function loadRidgePresentation(scene:THREE.Scene,preset:'day'|'nigh
  const [kit,land,...textures]=loaded.map(r=>(r as PromiseFulfilledResult<any>).value);
  const [asphalt,normal,rough,grass,grassNormal,planks,bark,stone]=textures as THREE.Texture[];for(const t of textures as THREE.Texture[]){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4}for(const t of[asphalt,grass,planks,bark,stone])t.colorSpace=THREE.SRGBColorSpace;for(const t of[asphalt,normal,rough])t.repeat.set(2.5,2.5);
  const materials={road:new THREE.MeshStandardMaterial({map:asphalt,normalMap:normal,roughnessMap:rough,roughness:.93,normalScale:new THREE.Vector2(.35,.35)}),shoulder:new THREE.MeshStandardMaterial({map:grass,color:'#aa9b77',roughness:1}),terrain:new THREE.MeshStandardMaterial({map:grass,normalMap:grassNormal,color:'#8c8e69',normalScale:new THREE.Vector2(.55,.55),roughness:1}),white:new THREE.MeshStandardMaterial({color:'#eee7d5',roughness:.85}),yellow:new THREE.MeshStandardMaterial({color:'#d1ac4b',roughness:.8}),rail:new THREE.MeshStandardMaterial({color:'#9a9e99',metalness:.5,roughness:.53}),dark:new THREE.MeshStandardMaterial({color:'#353c3a',roughness:.9}),stone:new THREE.MeshStandardMaterial({map:stone,color:'#777a71',roughness:1})};
+ ridgeRoadFinish(materials.road,preset==='night');ridgePaintWear(materials.white,asphalt,'white');ridgePaintWear(materials.yellow,asphalt,'yellow');
  const add=(g:THREE.BufferGeometry,m:THREE.Material,name:string)=>{const mesh=new THREE.Mesh(g,m);mesh.name=name;mesh.receiveShadow=true;root.add(mesh);return mesh};
  add(geometry(RIDGE_SURFACES.road),materials.road,'Ridge_road_EXACT_support_vertices');for(const [name,data]of [['left',RIDGE_SURFACES.leftShoulder],['right',RIDGE_SURFACES.rightShoulder]]as const)add(geometry(data),materials.shoulder,'Ridge_gravel_'+name);RIDGE_SURFACES.terrain.forEach((data,i)=>add(geometry(data),materials.terrain,'Ridge_physical_terrain_'+i));
  for(const side of[-1,1])add(geometry(ridgeRibbon(side*5.75,side*5.90,.018)),materials.white,'Ridge_edge_'+side);

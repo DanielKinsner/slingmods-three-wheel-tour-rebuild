@@ -6,6 +6,12 @@ import {disposeGraph} from '../presentation/scene-lifetime';
 import type {GraphicsQuality} from '../presentation/graphics-settings';
 import {FOREST_SPECIES,TREE_ROOT,GROUND_ROOT,forestAssetURLs} from './forest-assets';
 import {forestFloorPlan,forestLOD,FOREST_BUDGET,type ForestPlacement} from './forest-layout';
+/** Shader noise without sin(), so it stays stable at kilometre-scale coordinates (stations run to 3.2 km). */
+export const SCENERY_NOISE=`float rgHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float rgNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(rgHash(i),rgHash(i+vec2(1.,0.)),f.x),mix(rgHash(i+vec2(0.,1.)),rgHash(i+vec2(1.,1.)),f.x),f.y);}
+`;
+/** Offsets (m from the centre line) over which the gravel shoulder gives way to the forest floor (graphics pass 4). */
+export const RIDGE_GRAVEL_TO_FLOOR=[7.4,11.5];
 
 /** P11 COLOR_0 contains bend/flutter weights, never foliage albedo. Depth uses the same bend. */
 /** Near leaves and ground cover take the same day->night ratio the distant impostors use (0xb5b5a0 -> 0x748095), so the
@@ -90,9 +96,15 @@ export async function loadRidgeForest(renderer:THREE.WebGLRenderer,trees:ForestP
    shader.uniforms.forestLitter={value:tex(GROUND_ROOT,'leaf-litter-baseColor')};shader.uniforms.forestGravel={value:tex(GROUND_ROOT,'gravel-shoulder-baseColor')};
    shader.vertexShader='varying vec3 forestWorld;varying float forestOffset;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
     forestWorld=(modelMatrix*vec4(transformed,1.)).xyz;forestOffset=abs(uv.x*5.);vNormalMapUv=forestWorld.xz*.25;`);
-   shader.fragmentShader='varying vec3 forestWorld;varying float forestOffset;uniform sampler2D forestLitter;uniform sampler2D forestGravel;\n'+shader.fragmentShader;
-   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`vec2 fuv=forestWorld.xz*.25;float litter=.45+.25*sin(forestWorld.x*.41)*cos(forestWorld.z*.35);vec3 floorColor=mix(texture2D(map,fuv).rgb,texture2D(forestLitter,fuv).rgb,litter);diffuseColor.rgb*=mix(texture2D(forestGravel,fuv).rgb,floorColor,smoothstep(7.,14.,forestOffset));`);
-  };ground.customProgramCacheKey=()=> 'ridge-floor-v1';
+   shader.fragmentShader='varying vec3 forestWorld;varying float forestOffset;uniform sampler2D forestLitter;uniform sampler2D forestGravel;\n'+SCENERY_NOISE+shader.fragmentShader;
+   // Graphics pass 4: the shoulder reads as crushed stone (the scan's brown pulled to a light grey-buff aggregate, its grain
+   // kept, the same tone as the dust fraying the asphalt edge; held darker at blue hour so the tuned night does not
+   // brighten), and gives way to the forest floor along an irregular, soft line instead of a straight 7-14 m ramp.
+   shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`vec2 fuv=forestWorld.xz*.25;float litter=.45+.25*sin(forestWorld.x*.41)*cos(forestWorld.z*.35);vec3 floorColor=mix(texture2D(map,fuv).rgb,texture2D(forestLitter,fuv).rgb,litter);
+    vec3 gravelScan=texture2D(forestGravel,fuv).rgb;float gravelL=dot(gravelScan,vec3(.2126,.7152,.0722)),fgN=rgNoise(forestWorld.xz*.45),fgM=rgNoise(forestWorld.xz*.09+3.7);
+    vec3 gravel=mix(vec3(gravelL),gravelScan,.3)*vec3(1.,.97,.92)*(${night?'.85':'1.35'}+.3*fgM);
+    diffuseColor.rgb*=mix(gravel,floorColor,smoothstep(${RIDGE_GRAVEL_TO_FLOOR[0].toFixed(1)},${RIDGE_GRAVEL_TO_FLOOR[1].toFixed(1)},forestOffset+(fgN-.5)*3.+(fgM-.5)*2.));`);
+  };ground.customProgramCacheKey=()=> 'ridge-floor-v2';
   const cards=tex(GROUND_ROOT,'cards-baseColor');
   for(let variant=0;variant<3;variant++){
    const g=forestCardGeometry(variant);

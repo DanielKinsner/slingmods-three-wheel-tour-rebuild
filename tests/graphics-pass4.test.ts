@@ -6,7 +6,9 @@ import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {SPEED_BLUR_TAPS,speedBlurTaps,interleavedGradientNoise} from '../src/presentation/render-pipeline';
 import {LOOKS} from '../src/presentation/time-of-day';
 import {prepareSurfaceMaterial,TURF_SATURATION,TURF_GAIN,TURF_STRIPE_METRES} from '../src/presentation/surface-materials';
-import {RIDGE_SUN,ridgeHazeSky,ridgeSkyColour,ridgeSkyPixels} from '../src/ridge/presentation';
+import {GroundLight} from '../src/presentation/ground-light';
+import {RIDGE_SUN,ridgeHazeSky,ridgeSkyColour,ridgeSkyPixels,ridgeRoadFinish,ridgePaintWear,RIDGE_WHEEL_TRACKS,RIDGE_EDGE_DUST} from '../src/ridge/presentation';
+import {RIDGE_GRAVEL_TO_FLOOR} from '../src/ridge/forest';
 
 const smoothstep=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
 /** A stand-in shader with every hook the race materials and ground-light.ts look for. */
@@ -80,4 +82,18 @@ test('Harbor lawn: the neon scan is pulled toward a real lawn, with mowing strip
  assert.ok(TURF_STRIPE_METRES>1&&TURF_STRIPE_METRES<2);
  const room=prepareSurfaceMaterial(new THREE.MeshStandardMaterial(),{kind:'grass',detailOnly:true,tint:false}),r=standard();room.onBeforeCompile(r as never,undefined as never);
  assert.ok(!r.fragmentShader.includes('surfaceStripe'),'showroom and workbench grass unchanged');
+});
+
+test('Smoky Ridge road: wheel tracks, repairs, cracks and an edge that frays into gravel; ground light still chains on',()=>{
+ const tex=new THREE.Texture(),road=new THREE.MeshStandardMaterial({map:tex}),paint=new THREE.MeshStandardMaterial({color:'#eee7d5'});
+ ridgeRoadFinish(road);ridgePaintWear(paint,tex,'white');const light=new GroundLight();light.patch(road,paint);
+ const a=standard();road.onBeforeCompile(a as never,undefined as never);
+ assert.ok(a.vertexShader.includes('vRidgeRoad=uv*5.')&&a.fragmentShader.includes('rgTrack')&&a.fragmentShader.includes('roughnessFactor*=(1.-rgTrack*.28)'));
+ assert.ok(a.fragmentShader.includes('glShade')&&a.vertexShader.includes('glWorld='),'baked shade and headlight pools still patch the road');
+ assert.equal(road.customProgramCacheKey(),'ridge-road-v1-false|ground-light-v1');
+ const b=standard();paint.onBeforeCompile(b as never,undefined as never);assert.ok(b.fragmentShader.includes('rpWear')&&b.fragmentShader.includes('glShade')&&'ridgeAsphalt' in b.uniforms);
+ // Cross-section order: polished tracks inside the lane, dust only in the last metre, gravel shoulder before the forest floor.
+ assert.ok(RIDGE_WHEEL_TRACKS.every(t=>t>1&&t<5)&&RIDGE_EDGE_DUST[0]>4.5&&RIDGE_EDGE_DUST[1]<6);
+ assert.ok(RIDGE_GRAVEL_TO_FLOOR[0]>RIDGE_EDGE_DUST[1]+1&&RIDGE_GRAVEL_TO_FLOOR[1]>RIDGE_GRAVEL_TO_FLOOR[0]);
+ light.dispose();
 });
