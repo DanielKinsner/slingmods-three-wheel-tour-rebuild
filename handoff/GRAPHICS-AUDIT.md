@@ -262,3 +262,98 @@ Dev server (`.claude/launch.json` → `tour-dev`, port 5186), `localStorage['sli
 (`EvidenceDriver`, `toDevice`) through `__EXPRESS.setDeviceSample` / `normalFrame`, exactly as Codex's `audit.mjs`.
 The race scene is reachable by patching three's `Object3D.prototype.onBeforeRender` for one frame and collecting the
 `scene` argument. Pixel A/B: draw the WebGL canvas into a 2D canvas in the same task as `normalFrame`.
+
+## Pass 4 results — finishing, shading only (2026-12-08, local, not pushed)
+
+Scope agreed with the owner: make the four race routes look better with **zero added draw calls and zero added
+triangles**. Only how existing pixels are shaded changed (shaders, a procedural sky, fog, colour). Objects (ground cover,
+barriers, rocks) are left for a later pass; ideas for it are listed at the end. Evidence in `graphics-pass4-evidence/`:
+before (`now-20261208`) on the left, after (`p4-final3`) on the right, all 11 frames, plus tight crops of the speed blur
+and the puddle edges. Same tool and settings as passes 1-3 (`capture-looks.mjs`, High, 1600×900, controlled clock).
+
+What changed:
+
+1. **Speed blur reads as a smear, not copies** (`render-pipeline.ts`). The composite's ten radial taps sat at fixed
+   steps, so trees and palms at the frame edge split into stepped ghosts. Each pixel now slides its taps back by an
+   interleaved-gradient-noise fraction of one step: same ten taps, same reach, same strength curve (still 0 under
+   reduced motion). [Ridge](graphics-pass4-evidence/crop-speed-blur-ridge.jpg), [palm](graphics-pass4-evidence/crop-speed-blur-express.jpg)
+2. **Puddle shorelines are anti-aliased** (`race-asphalt.ts`). The suspected cause (the `puddleTile*.06` sample
+   magnifying the KTX2 mask) was not it: the mask is 2048 px over 22 m (~1 cm texels) and that 1.3 m sample is
+   minified, not magnified. Measured on the mask: the `.56-.72` shoreline step is ~10 cm wide, set mostly by the 1.3 m
+   fray sample (field gradient 1.4/m against 0.5/m for the other three samples), so beyond ~12 m from the camera it is
+   narrower than a pixel and aliases into stair steps. Now the fray sample fades with the pixel's ground footprint, and
+   the step widens to the field's own screen-space change (`fwidth`) about the same `.64` centre, so placement and
+   coverage do not move (tested). [Express](graphics-pass4-evidence/crop-puddles-express.jpg), [Harbor](graphics-pass4-evidence/crop-puddles-harbor.jpg)
+3. **Smoky Ridge sky** (`ridge/presentation.ts`). Procedural 1536×768 half-float sky (1024×512 on Low/Medium): hazy
+   blue overhead, pale and warm towards the low sun, scattered cumulus on a flat deck (sunlit edges, grey-violet cores,
+   a silver rim near the sun) thinning into the horizon haze. Still a texture on `scene.background`, sun direction
+   unchanged. **The lighting probe is still built from the pass-1 cloud-free sky, bit for bit (tested)**, so the pass-1
+   balance (sun 3.3, fill 0.6, exposure 1.08) is unchanged by construction. Blue hour keeps its gradient and only gains
+   thin cloud bands a shade darker than the sky behind them (tested: never brighter).
+4. **Harbor haze** (`time-of-day.ts`, `harbor-lighting.ts`). After rain: the haze now takes its sky's horizon colour
+   (`#9ba2a7`, measured from the HDR; was a brighter blue `#aebcc8`) and starts close (40–560 m on three's smoothstep
+   fog): under 4% at 100 m, about half at 300 m. Far blocks recede and the land edge softens into the sky. Golden hour
+   and the base day rig start their haze nearer too, more gently (120–950 m, 140–1000 m); **those two looks have no
+   capture slot and were not checked visually**. Dusk and night looks are untouched (Express's default dusk keeps its
+   haze); Redstone still re-applies its canyon haze after the shared rig.
+5. **Smoky Ridge road and shoulder** (`ridge/presentation.ts`, `ridge/forest.ts`). Road: tyre-polished wheel tracks
+   (darker, smoother), broad tone drift, rectangular repairs, sealed transverse cracks (anti-aliased), and gravel dust
+   fraying the last half metre. Edge lines and dashes take the aggregate's grain from the asphalt map and wear through to
+   it in patches (they now have their own shader instead of the generic concrete finish). Shoulder: the brown scan is
+   pulled to a light grey-buff crushed stone in the same tone as the edge dust and gives way to the forest floor along an
+   irregular, soft line. At blue hour gravel and dust are held darker so the tuned night does not brighten (frame mean
+   35.0/35.8 before, 35.2/35.6 after). Ground light (baked shade, headlight pools) still chains on (tested).
+6. **Harbor lawn** (`surface-materials.ts`, race turf only). The scan is neon (blue channel 6% of green): race turf keeps
+   68% of its chroma with a 15% lift for its dark albedo, the pass-3 patches are domain-warped and gentler, and 1.4 m
+   mowing stripes, lighter or darker with the viewing side, give lines that converge with the road instead of flat
+   bands (they fade out where the view runs along x, by design). Showroom and workbench grass unchanged (tested).
+7. **Redstone** (`rally/presentation.ts`, `rally/vegetation.ts`). Foliage, the clearest win: per-plant tint, lifted
+   albedo, warmer sunlit leaves, green-yellow light through the leaves when the camera looks towards the sun and a little
+   sky in the shade, so pines and broadleaf trees no longer read as near-black cut-outs. Road: darker, smoother ruts, a
+   pale graded berm inside each edge with a darker foot, and a verge that starts as the road's dirt and ends as the bank's
+   earth along irregular lines. Sandstone: warped beds with bedding lines, varnish streaks, dusty tops, darker lower walls
+   and a pale caprock rim, warmer sun and cooler fill; far mesas switch to ~12 m beds. **Partly done:** the buttes still
+   read as stacked shapes (the rings are geometry) and the far mesas stay mostly flat under the pass-1 canyon haze.
+8. **Foliage variation** (`ridge/forest.ts`; Redstone in item 7). Every Ridge plant (near trees, far tree cards, ground
+   cover) takes its own shade from its placement: yellow-green to blue-green, ±13% value, about one in sixteen turning
+   early, mean unchanged (tested). Near and far LODs share the hash. Sunlit leaves are warmed slightly by day; blue
+   hour leaves are left as tuned.
+
+Renderer census, baseline `now-20261208` against final `p4-final3` (main scene, max over the census window):
+
+| Slot, frame | Draw calls | Triangles | Frame mean luminance |
+|---|---|---|---|
+| express-dusk-rain 900 | 497 / 497 | 1,185,441 / 1,185,441 | 84.7 / 84.7 |
+| express-dusk-rain 1800 | 354 / 354 | 1,214,940 / 1,214,940 | 79.8 / 79.8 |
+| harbor-after-rain 900 | 336 / 336 | 2,950,369 / 2,950,369 | 89.8 / 90.3 |
+| harbor-after-rain 1800 | 473 / 473 | 2,997,973 / 2,997,973 | 122.9 / 124.0 |
+| ridge-day 900 | 316 / 316 | 1,939,113 / 1,939,113 | 86.2 / 87.6 |
+| ridge-day 1800 | 301 / 301 | 2,137,138 / 2,137,138 | 84.5 / 85.6 |
+| ridge-night 900 | 316 / 316 | 1,939,239 / 1,939,239 | 35.0 / 35.2 |
+| ridge-night 1800 | 301 / 301 | 2,137,264 / 2,137,264 | 35.8 / 35.6 |
+| rally-day 900 | 141 / 141 | 3,412,247 / 3,412,247 | 102.0 / 103.4 |
+| rally-day 2520 | 142 / 142 | 3,377,287 / 3,377,287 | 89.8 / 91.6 |
+| rally-day 4320 | 144 / 144 | 3,571,725 / 3,571,725 | 114.3 / 116.1 |
+
+Every slot and frame: identical draw calls and triangles.
+
+Added cost (shader arithmetic, measured by census only): wet road two `fwidth` and a wider smoothstep; Ridge road ~6
+value-noise evaluations and three `fwidth`; Ridge paint one texture fetch; forest floor two noise evaluations; turf two
+noise and a `normalize`; sandstone ~5 noise; Redstone verge two fetches (dirt, soil); foliage a vertex hash; composite
+one hash per blurred pixel. New GPU memory: the Ridge sky, +8.4 MB on High/Ultra (9.4 MB half-float, was 1.0 MB) and
++3.1 MB on Low/Medium; nothing else. Ridge sky bake ~130 ms of CPU at load. No new meshes, lights, passes or URL params.
+
+**Performance: census only; sustained A/B owed on a quiet PC.** The owner was editing video on this machine, so no
+sustained or uncapped run was made. Before pushing, repeat the quiet-PC A/B (Harbor dusk-rain, Ridge day, Redstone,
+plus Ridge night) against `1aa9dd3`.
+
+Captures used: `p4-a`, `p4-b`, `p4-d`, `p4-final2` and `p4-final3` completed (`p4-final2` is superseded by `p4-final3`
+after a last sandstone tweak); `p4-c` and `p4-final` aborted early, both caused by local tooling (a hung CPU shader check
+and a dev-server reload). GLSL was also compiled on CPU-only SwiftShader before the GPU captures. Tests:
+`tests/graphics-pass4.test.ts` (8); full suite 580/580.
+
+Pass-2 ideas noticed (objects, not built): grass tufts and clumps on the Harbor field and the Ridge forest floor (the
+floor still reads as bare dirt from road height); gravel scatter and small stones along the Ridge shoulder; new Redstone
+butte meshes with ledges and talus (the barrel rings are in `scripts/build-rally-scenery.py`); berm stones along the
+Redstone edge; jersey-barrier detail on Harbor; facade detail on the Express warehouses (plain boxes); and a richer
+Express dusk sky (the dusk HDR is a flat wash, an asset choice outside this pass).
