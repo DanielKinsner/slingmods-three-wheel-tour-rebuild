@@ -11,7 +11,7 @@ export type HarborLightingRoute={lamps:{position:number[];target:number[]}[]};
 export const headlightPoolStrength=(night:boolean,look?:Pick<Look,'sun'|'wet'>)=>night&&!look?.sun&&!look?.wet?1.1:0;
 /** Two stock beams, one bounded shadow map, and at most four nearby nonshadow harbor practicals. */
 export function harborLighting(scene:THREE.Scene,car:THREE.Object3D,route:HarborLightingRoute,preset:LightPreset,quality:'standard'|'low',look?:Look,ground?:{light:GroundLight;roots:readonly THREE.Object3D[]}){
- const night=preset==='night',sky=new THREE.Color(night?'#3e4857':'#b9cbd6');scene.fog=new THREE.Fog(sky,night?240:400,night?900:1400);
+ const night=preset==='night',sky=new THREE.Color(night?'#3e4857':'#b9cbd6');scene.fog=new THREE.Fog(sky,night?240:140,night?900:1000);
  const sunDirection=new THREE.Vector3().fromArray(scene.userData.outdoorSunDirection??[-22,42,-28]).normalize();
  const fill=new THREE.HemisphereLight(night?0x9bacbf:0xd8e7f4,night?0x262b32:0x8e8474,night?.38:.30);scene.add(fill);
  const sun=new THREE.DirectionalLight(night?0xa4b9d7:0xffefdc,night?.38:2.05);sun.castShadow=true;sun.shadow.mapSize.set(quality==='low'?512:1024,quality==='low'?512:1024);Object.assign(sun.shadow.camera,{left:-30,right:30,top:30,bottom:-30,near:.1,far:110});sun.shadow.normalBias=.025;scene.add(sun,sun.target);

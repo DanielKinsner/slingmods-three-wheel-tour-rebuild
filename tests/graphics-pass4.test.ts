@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {SPEED_BLUR_TAPS,speedBlurTaps,interleavedGradientNoise} from '../src/presentation/render-pipeline';
+import {LOOKS} from '../src/presentation/time-of-day';
 import {RIDGE_SUN,ridgeHazeSky,ridgeSkyColour,ridgeSkyPixels} from '../src/ridge/presentation';
 
 const smoothstep=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
@@ -53,4 +54,17 @@ test('Smoky Ridge sky: clouds in the visible sky only; the lighting probe is the
  const blue=ridgeSkyPixels(256,true,ridgeSkyColour),base=ridgeSkyPixels(256,true,ridgeHazeSky);let darker=0;
  for(let i=0;i<blue.length;i+=4){for(let c=0;c<3;c++)assert.ok(blue[i+c]<=base[i+c]+1e-9,'never brighter at blue hour');if(blue[i+2]<base[i+2]-1e-4)darker++}
  assert.ok(darker>0,'and there are some');
+});
+
+test('Harbor haze: after rain takes the horizon colour of its sky and keeps the mid-ground clear',()=>{
+ const fog=LOOKS['after-rain'].fog!,factor=(d:number)=>smoothstep(fog.near,fog.far,d);
+ assert.ok(factor(100)<.05,'clear to 100 m');assert.ok(factor(300)>=.4&&factor(300)<=.6,'half-veiled at 300 m');assert.equal(factor(fog.far),1);
+ const bytes=readFileSync('public/assets/p11/skies/after-rain-2k.hdr'),hdr=new HDRLoader().setDataType(THREE.FloatType).parse(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength));
+ const data=hdr.data as Float32Array,w=hdr.width as number,h=hdr.height as number,lumOf=(i:number)=>.2126*data[i]+.7152*data[i+1]+.0722*data[i+2];
+ const upper:number[]=[];for(let y=0;y<h/2;y+=4)for(let x=0;x<w;x+=8)upper.push(lumOf((y*w+x)*4));upper.sort((a,b)=>a-b);const gain=.9/upper[Math.floor((upper.length-1)*.95)]*1.6*LOOKS['after-rain'].skyGain;
+ const sum=[0,0,0];let n=0;for(let y=Math.round(h*(.5-3/180));y<Math.round(h*(.5-.5/180));y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;for(let c=0;c<3;c++)sum[c]+=data[i+c]*gain;n++}
+ const horizon=sum.map(v=>v/n),haze=new THREE.Color(fog.color);
+ [haze.r,haze.g,haze.b].forEach((v,c)=>assert.ok(Math.abs(v-horizon[c])/horizon[c]<.15,`channel ${c}: haze ${v.toFixed(3)} vs horizon ${horizon[c].toFixed(3)}`));
+ for(const id of['golden-hour']as const)assert.ok(LOOKS[id].fog!.near<=150,'golden hour haze starts nearer too');
+ assert.ok(readFileSync('src/presentation/harbor-lighting.ts','utf8').includes("scene.fog=new THREE.Fog(sky,night?240:140,night?900:1000)"),'base day rig: gentle haze from 140 m; night untouched');
 });
