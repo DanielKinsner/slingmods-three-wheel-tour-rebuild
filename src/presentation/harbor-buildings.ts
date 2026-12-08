@@ -6,7 +6,8 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
  * door, sign, dock) looks away from both tracks on most placements. Two changes, neither adding a draw:
  *
  * - Geometry merged into the warehouse's existing material primitives before the kit is instanced: corrugated roller
- *   doors with frames on both side walls and the back, a clerestory window band, a fascia, downpipes and a louvre.
+ *   doors with frames on both side walls and the back, a fascia, downpipes and a louvre (the walls' own high windows
+ *   are kept as they are).
  * - Facade shading chained onto the shared concrete and glass after the surface finish: precast panel seams, a darker
  *   plinth, rain streaks under the roof edge; window grids on the far-bank blocks; at night some window panes glow
  *   softly (kept under the bloom threshold: lit offices, not floodlights).
@@ -37,13 +38,15 @@ export function rollerDoor(u:number,width:number,bottom:number,height:number,out
 }
 /** The warehouse additions, per kit material, in module space. */
 export function warehouseDetail(){
- const aluminum:THREE.BufferGeometry[]=[],powder:THREE.BufferGeometry[]=[],glass:THREE.BufferGeometry[]=[];
+ const aluminum:THREE.BufferGeometry[]=[],powder:THREE.BufferGeometry[]=[];
  const door=(w:Wall,u:number)=>{aluminum.push(toWall(w,rollerDoor(u,4.2,.32,4.6,.04)));for(const g of[slab(u,5.07,.06,4.7,.3,.12),slab(u-2.25,2.62,.05,.2,4.6,.1),slab(u+2.25,2.62,.05,.2,4.6,.1)])powder.push(toWall(w,g))};
  const [right,left,back]=WAREHOUSE_WALLS;
- for(const side of[right,left]){door(side,-5.6);door(side,4.6);glass.push(toWall(side,slab(-.5,6.05,.02,18.5,.8,.04)));powder.push(toWall(side,slab(0,7.36,.06,22.3,.3,.12)));for(const u of[-10.6,10.6])aluminum.push(toWall(side,slab(u,3.7,.1,.14,7.4,.14)))}
+ for(const side of[right,left]){door(side,-5.6);door(side,4.6);powder.push(toWall(side,slab(0,7.36,.06,22.3,.3,.12)));for(const u of[-10.6,10.6])aluminum.push(toWall(side,slab(u,3.7,.1,.14,7.4,.14)))}
  door(back,-6);door(back,6);powder.push(toWall(back,slab(0,5.8,.08,3.2,.9,.16)),toWall(back,slab(0,7.36,.06,24.5,.3,.12)));for(const u of[-11.6,11.6])aluminum.push(toWall(back,slab(u,3.7,.1,.14,7.4,.14)));
  const merge=(list:THREE.BufferGeometry[])=>{const g=mergeGeometries(list,false)!;list.forEach(x=>x.dispose());return g};
- return{Quality_Aluminum:merge(aluminum),Quality_Powdercoat:merge(powder),Quality_Glazing:merge(glass)};
+ // Pass 5b: no clerestory band of our own; the kit's side walls already carry a row of high windows, and the band ran
+ // into them (one long blue strip on Express).
+ return{Quality_Aluminum:merge(aluminum),Quality_Powdercoat:merge(powder)};
 }
 
 /**

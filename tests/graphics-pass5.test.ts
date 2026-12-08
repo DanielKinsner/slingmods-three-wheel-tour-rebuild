@@ -137,3 +137,7 @@ test('Express set dressing keeps out of the walled Gymkhana Lot (drivable in ?gy
  assert.ok(massing.shrubs.length>500&&groves.length>500,'Express is still planted');
  for(const [name,list] of [['ground cover',planGroundCover(EXPRESS_ROUTE,site)],['hedges',massing.hedges],['shrubs',massing.shrubs],['trees',groves]] as const)assert.equal(list.filter(inLot).length,0,name);
 });
+
+test('pass 5b warehouses: no clerestory band of our own (it ran into the kit windows, one long blue strip on Express)',()=>{
+ assert.ok(!('Quality_Glazing' in warehouseDetail()));assert.ok(Object.keys(warehouseDetail()).length===2);
+});
