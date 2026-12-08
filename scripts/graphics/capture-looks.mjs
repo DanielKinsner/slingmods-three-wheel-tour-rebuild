@@ -15,13 +15,19 @@ import {execFileSync} from 'node:child_process';
 const [label,only]=process.argv.slice(2);
 assert.ok(label&&/^[\w.-]+$/.test(label),'usage: capture-looks.mjs <label> [slot,slot]');
 const base=process.env.BASE_URL||'http://127.0.0.1:5186',out=path.resolve('.tools/graphics',label);
-const SLOTS=[
+const DEFAULT=[
  {id:'express-dusk-rain',query:'scene=express&route=express&visual=2026&mode=race&look=dusk-rain',frames:[900,1800]},
  {id:'harbor-after-rain',query:'scene=express&route=harbor&visual=spyder&mode=race&look=after-rain',frames:[900,1800]},
  {id:'ridge-day',query:'scene=express&route=ridge&visual=2026&mode=race&lighting=day',frames:[900,1800]},
  {id:'ridge-night',query:'scene=express&route=ridge&visual=2026&mode=race&lighting=night',frames:[900,1800]},
  {id:'rally-day',query:'scene=rally&route=rally&visual=ryker&mode=race&look=day',frames:[900,2520,4320],rally:true},
-].filter(s=>!only||only.split(',').includes(s.id));
+],
+// Opt-in looks: captured only when named, so the default set (and every before/after against it) stays the same.
+EXTRA=[
+ {id:'harbor-day',query:'scene=express&route=harbor&visual=spyder&mode=race&look=day',frames:[900,1800]},
+ {id:'harbor-golden-hour',query:'scene=express&route=harbor&visual=spyder&mode=race&look=golden-hour',frames:[900,1800]},
+ {id:'express-day',query:'scene=express&route=express&visual=2026&mode=race&look=day',frames:[900,1800]},
+],SLOTS=only?[...DEFAULT,...EXTRA].filter(s=>only.split(',').includes(s.id)):DEFAULT;
 assert.ok(SLOTS.length,'no matching slot');
 await fs.mkdir(out,{recursive:true});
 if((await fs.readdir(out)).length)throw Error('Label already used: '+out);
