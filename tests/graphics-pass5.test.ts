@@ -6,7 +6,9 @@ import type {CourseRoute} from '../src/course/environment';
 import {BARRIER_PROFILE,jerseyBarrierGeometry,roadSideOf,barrierMaterial} from '../src/presentation/harbor-barriers';
 import {projectRoad} from '../src/course/environment';
 import {CoverageGrid,routeDistanceGrid,planGroundCover,PlantField,plantMaterial,crossedCards,GROUND_COVER_PRESET,GRASS_TILES,TILE} from '../src/presentation/harbor-ground-cover';
-import {expressLawnZone,FEET,groundCasters} from '../src/presentation/harbor-set-dressing';
+import {expressLawnZone,expressPlantable,FEET,groundCasters} from '../src/presentation/harbor-set-dressing';
+import {EXPRESS_ROUTE} from '../src/express/route';
+import {LOT} from '../src/game/gymkhana';
 import {sampleRoad} from '../src/course/environment';
 import {planMassing,planGroves,hedgeBlock,groveMaterial,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from '../src/presentation/harbor-massing';
 import {warehouseDetail,dressKitBuildings,shadeFacades,rollerDoor,MODULE_FACADE} from '../src/presentation/harbor-buildings';
@@ -124,4 +126,14 @@ test('grounding: barrier contact strips, building and palm shade, all within rea
  assert.ok(casters.every(c=>projectRoad(harbor,c.x,c.z).distance<60));
  assert.ok(casters.some(c=>c.opacity===.5&&c.high===1),'hedges shade the lawn');
  const route=readFileSync('src/express.ts','utf8');assert.ok(route.includes('groundSource.casters.push(...setDressing.ground.casters)'),'handed to the existing ground light');
+});
+
+test('Express set dressing keeps out of the walled Gymkhana Lot (drivable in ?gymkhana=1; plants would not collide)',()=>{
+ const inLot=(p:{x:number;z:number})=>Math.abs(p.x-LOT.cx)<=LOT.w/2+1&&Math.abs(p.z-LOT.cz)<=LOT.l/2+1;
+ assert.equal(expressPlantable(LOT.cx,LOT.cz),false);assert.equal(expressPlantable(LOT.cx+LOT.w/2+2,LOT.cz),false,'3 m round the walls');
+ assert.equal(expressPlantable(LOT.cx,LOT.cz-LOT.l/2-6),true,'open lawn beyond it');
+ const site={lawn:expressPlantable,edge:(x:number,z:number)=>!expressLawnZone(x+.6,z)||!expressLawnZone(x-.6,z),feet:FEET.express,palms:[]};
+ const massing=planMassing(EXPRESS_ROUTE,site,HEDGE_OFFSET.express),groves=planGroves(EXPRESS_ROUTE,[-860,-1460,15,460],(x,z)=>x<11&&expressPlantable(x,z),[]);
+ assert.ok(massing.shrubs.length>500&&groves.length>500,'Express is still planted');
+ for(const [name,list] of [['ground cover',planGroundCover(EXPRESS_ROUTE,site)],['hedges',massing.hedges],['shrubs',massing.shrubs],['trees',groves]] as const)assert.equal(list.filter(inLot).length,0,name);
 });

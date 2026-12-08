@@ -5,6 +5,7 @@ import type {GroundCaster} from './ground-light';
 import {dressHarborBarriers} from './harbor-barriers';
 import {rasterizeGround,planGroundCover,plantMaterial,crossedCards,PlantField,grassAtlas,GROUND_COVER_PRESET,type CoverSite,type Plant} from './harbor-ground-cover';
 import {shadeFacades} from './harbor-buildings';
+import {LOT as GYMKHANA_LOT} from '../game/gymkhana';
 import {planMassing,planGroves,hedgeBlock,groveCard,groveMaterial,loadGroveAtlas,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from './harbor-massing';
 
 /**
@@ -23,6 +24,12 @@ const glslMod=(a:number,b:number)=>a-b*Math.floor(a/b);
 export function expressLawnZone(x:number,z:number){
  if(x>12.5)return false;
  const yard=Math.abs(x+42)<31&&Math.abs(glslMod(z+105,94)-47)<27&&z>=-745&&z<=-30;return!yard;
+}
+/** Express land that may be planted: the lawn zone, minus the strip at the quay rail and the walled Gymkhana Lot (a
+ *  drivable asphalt pad in ?gymkhana=1 free drives; plants there would look solid but not collide), 3 m round its walls. */
+export function expressPlantable(x:number,z:number){
+ const lot=Math.abs(x-GYMKHANA_LOT.cx)<=GYMKHANA_LOT.w/2+3&&Math.abs(z-GYMKHANA_LOT.cz)<=GYMKHANA_LOT.l/2+3;
+ return expressLawnZone(x,z)&&!(x>11.8&&x<13.2)&&!lot;
 }
 function routeBounds(route:CourseRoute,margin:number):[number,number,number,number]{let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;for(const [x,z] of route.centerline){x0=Math.min(x0,x);z0=Math.min(z0,z);x1=Math.max(x1,x);z1=Math.max(z1,z)}return[x0-margin,z0-margin,x1+margin,z1+margin]}
 function palmBases(root:THREE.Object3D){const out:{x:number;z:number}[]=[],m=new THREE.Matrix4(),p=new THREE.Vector3();root.updateMatrixWorld(true);
@@ -63,14 +70,14 @@ export function groundCasters(root:THREE.Object3D,route:CourseRoute,massing:{hed
 }
 /** Far land for groves: Harbor's east land and the west bank's strip (the basin between is water); Express west of the quay. */
 const GROVE_AREA={harbor:[-380,-720,760,680],express:[-860,-1460,15,460]} as const;
-const groveLand={harbor:(x:number,_z:number)=>x>-20||x>-385&&x<-100,express:(x:number,z:number)=>x<11&&expressLawnZone(x,z)};
+const groveLand={harbor:(x:number,_z:number)=>x>-20||x>-385&&x<-100,express:(x:number,z:number)=>x<11&&expressPlantable(x,z)};
 
 export async function loadSetDressing(renderer:THREE.WebGLRenderer,options:SetDressingOptions){
  const {place,route,root}=options,started=performance.now();
  const barriers=place==='harbor'?dressHarborBarriers(root,route):undefined,facades=shadeFacades(root,options.night);
  // Ground cover: the lawn is read from the scene itself (turf vs paving, road, roofs and water), then planted.
  const grid=rasterizeGround(root,routeBounds(route,PLANT_BAND+6),.5,place==='express'?(mesh)=>mesh.name==='Express_land'?1:2:undefined);
- const site:CoverSite={lawn:place==='express'?(x,z)=>grid.lawn(x,z)&&expressLawnZone(x,z)&&!(x>11.8&&x<13.2):(x,z)=>grid.lawn(x,z),edge:(x,z)=>grid.edge(x,z,.6)||place==='express'&&!expressLawnZone(x+.6,z)||place==='express'&&!expressLawnZone(x-.6,z),feet:FEET[place],palms:palmBases(root)};
+ const site:CoverSite={lawn:place==='express'?(x,z)=>grid.lawn(x,z)&&expressPlantable(x,z):(x,z)=>grid.lawn(x,z),edge:(x,z)=>grid.edge(x,z,.6)||place==='express'&&!expressLawnZone(x+.6,z)||place==='express'&&!expressLawnZone(x-.6,z),feet:FEET[place],palms:palmBases(root)};
  const plants=planGroundCover(route,site,PLANT_BAND),atlas=grassAtlas(),shared=plantMaterial(atlas);
  const cover=new PlantField(plants,crossedCards(2),shared.material,GROUND_COVER_PRESET,place+'_ground_cover');root.add(cover.mesh);
  // Horizon and massing: hedge runs and shrub groups behind the barriers, eucalyptus groves on the far land.
