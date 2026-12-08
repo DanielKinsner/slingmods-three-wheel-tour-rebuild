@@ -20,6 +20,16 @@ const NIGHT_FOLIAGE=((n,d)=>new THREE.Color(n.r/d.r*.9,n.g/d.g*.9,n.b/d.b*.9))(n
 /** Unlit far cards at blue hour: 0x748095 matched the old bright fill; x0.42 follows the darker blue-hour rig
  *  (moon .25, sky fill .32, world reflections .4) so near leaves and far cards still read as one forest. */
 export const NIGHT_IMPOSTOR=0x31363f;
+/** Per-plant colour from its placement (graphics pass 4): yellow-green to blue-green, +-13% value, one plant in ~16
+ *  turning early. Mean value is unchanged. GLSL (sin-free hash, stable at km coordinates) and a TS mirror for tests. */
+export const FOLIAGE_TINT=`vec3 foliageTint(vec2 p){vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));q+=dot(q,q.yxz+33.33);vec3 h=fract((q.xxy+q.yzz)*q.zyx);
+ vec3 c=mix(vec3(1.12,1.06,.76),vec3(.84,.98,1.08),h.x)*(.87+.26*h.y);return h.z>.94?c*vec3(1.16,.95,.7):c;}
+`;
+export function foliageTint(x:number,z:number):[number,number,number]{
+ const f=(v:number)=>v-Math.floor(v),q=[f(x*.1031),f(z*.1030),f(x*.0973)],d=q[0]*(q[1]+33.33)+q[1]*(q[0]+33.33)+q[2]*(q[2]+33.33);
+ for(let i=0;i<3;i++)q[i]+=d;const h=[f((q[0]+q[1])*q[2]),f((q[0]+q[2])*q[1]),f((q[1]+q[2])*q[0])],v=.87+.26*h[1];
+ const c=[(1.12+(.84-1.12)*h[0])*v,(1.06+(.98-1.06)*h[0])*v,(.76+(1.08-.76)*h[0])*v];return h[2]>.94?[c[0]*1.16,c[1]*.95,c[2]*.7]:c as [number,number,number];
+}
 export function forestWind(material:THREE.Material,time:{value:number},strength:{value:number},sun:THREE.Vector3,leaf=false,night=false){
  (material as THREE.MeshStandardMaterial).vertexColors=false;
  material.onBeforeCompile=shader=>{
@@ -38,9 +48,18 @@ export function forestWind(material:THREE.Material,time:{value:number},strength:
    #endif
    forestBack=max(0.,dot(-normalize(mat3(modelMatrix)*forestNormal),forestSun))*color.b;
   `);
-  if(leaf){shader.fragmentShader='varying float forestBack;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`outgoingLight+=diffuseColor.rgb*vec3(1.,.86,.55)*forestBack*${night?'.04':'.42'};\n#include <opaque_fragment>`)}
+  if(leaf){
+   // Graphics pass 4: every plant gets its own shade of green from its placement, and sunlit leaves warm up a little.
+   shader.vertexShader='varying vec3 forestTint;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    forestTint=vec3(1.);
+    #ifdef USE_INSTANCING
+    forestTint=foliageTint(instanceMatrix[3].xz);
+    #endif`);
+   shader.vertexShader=FOLIAGE_TINT+shader.vertexShader;
+   shader.fragmentShader='varying float forestBack;varying vec3 forestTint;\n'+shader.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n\tdiffuseColor.rgb*=forestTint;').replace('#include <aomap_fragment>',`#include <aomap_fragment>\n\treflectedLight.directDiffuse*=${night?'vec3(1.)':'vec3(1.12,1.08,.9)'};`);
+   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`outgoingLight+=diffuseColor.rgb*vec3(1.,.86,.55)*forestBack*${night?'.04':'.42'};\n#include <opaque_fragment>`)}
  };
- material.customProgramCacheKey=()=>`ridge-wind-v1-${leaf}-${night}`;
+ material.customProgramCacheKey=()=>`ridge-wind-v2-${leaf}-${night}`;
 }
 export function forestCardGeometry(variant:number){
  const tile=[0,1,9][variant],g=new THREE.PlaneGeometry(variant===2?1.7:1.25,variant===2?1.25:1.1);if(variant===2)g.rotateX(-Math.PI/2);else g.translate(0,.55,0);
@@ -84,11 +103,12 @@ export async function loadRidgeForest(renderer:THREE.WebGLRenderer,trees:ForestP
    const meta=assets.get(TREE_ROOT+name+'-imposter.json'),g=new THREE.PlaneGeometry(meta.worldWidthMetres,meta.worldWidthMetres);g.translate(meta.center[0],meta.center[1],0);
    const m=new THREE.MeshBasicMaterial({map:tex(TREE_ROOT,name+'-imposter-baseColor'),alphaTest:.4,side:THREE.DoubleSide,color:night?NIGHT_IMPOSTOR:0xb5b5a0});
    // The authored atlas has four columns, two rows, indexed by local camera azimuth.
-   m.onBeforeCompile=shader=>{shader.vertexShader='varying vec2 forestCell;\n'+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+   m.onBeforeCompile=shader=>{shader.vertexShader='varying vec2 forestCell;varying vec3 forestTint;\n'+FOLIAGE_TINT+shader.vertexShader;shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    forestTint=foliageTint(instanceMatrix[3].xz);
     vec3 center=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;vec3 view=normalize(vec3(cameraPosition.x-center.x,0.,cameraPosition.z-center.z));
     float yaw=atan(instanceMatrix[2].x,instanceMatrix[2].z);float angle=mod(atan(view.x,view.z)-yaw+6.2831853,6.2831853);float frame=mod(floor(angle/0.78539816+.5),8.);forestCell=vec2(mod(frame,4.),floor(frame/4.));
     vec3 right=vec3(view.z,0.,-view.x);vec3 localRight=transpose(mat3(instanceMatrix))*right/length(instanceMatrix[0].xyz);transformed=localRight*position.x+vec3(0.,position.y,0.);
-   `);shader.fragmentShader='varying vec2 forestCell;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`vec2 atlasUv=(forestCell+vec2(clamp(vMapUv.x,.002,.998),clamp(1.-vMapUv.y,.002,.998)))/vec2(4.,2.);diffuseColor*=texture2D(map,atlasUv);`)};m.customProgramCacheKey=()=> 'ridge-imposter-v1';batch(g,m,trees.length,'tree',species,3);
+   `);shader.fragmentShader='varying vec2 forestCell;varying vec3 forestTint;\n'+shader.fragmentShader;shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`vec2 atlasUv=(forestCell+vec2(clamp(vMapUv.x,.002,.998),clamp(1.-vMapUv.y,.002,.998)))/vec2(4.,2.);diffuseColor*=texture2D(map,atlasUv);diffuseColor.rgb*=forestTint;`)};m.customProgramCacheKey=()=> 'ridge-imposter-v2';batch(g,m,trees.length,'tree',species,3);
   }
   // Shared forest floor: geometry/support vertices remain exact. Only surface shading changes.
   const ground=new THREE.MeshStandardMaterial({map:tex(GROUND_ROOT,'shaded-soil-baseColor'),normalMap:tex(GROUND_ROOT,'leaf-litter-normal'),normalScale:new THREE.Vector2(.35,-.35),roughness:1});materials.add(ground);

@@ -8,7 +8,7 @@ import {LOOKS} from '../src/presentation/time-of-day';
 import {prepareSurfaceMaterial,TURF_SATURATION,TURF_GAIN,TURF_STRIPE_METRES} from '../src/presentation/surface-materials';
 import {GroundLight} from '../src/presentation/ground-light';
 import {RIDGE_SUN,ridgeHazeSky,ridgeSkyColour,ridgeSkyPixels,ridgeRoadFinish,ridgePaintWear,RIDGE_WHEEL_TRACKS,RIDGE_EDGE_DUST} from '../src/ridge/presentation';
-import {RIDGE_GRAVEL_TO_FLOOR} from '../src/ridge/forest';
+import {foliageTint,FOLIAGE_TINT,RIDGE_GRAVEL_TO_FLOOR} from '../src/ridge/forest';
 
 const smoothstep=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
 /** A stand-in shader with every hook the race materials and ground-light.ts look for. */
@@ -96,4 +96,15 @@ test('Smoky Ridge road: wheel tracks, repairs, cracks and an edge that frays int
  assert.ok(RIDGE_WHEEL_TRACKS.every(t=>t>1&&t<5)&&RIDGE_EDGE_DUST[0]>4.5&&RIDGE_EDGE_DUST[1]<6);
  assert.ok(RIDGE_GRAVEL_TO_FLOOR[0]>RIDGE_EDGE_DUST[1]+1&&RIDGE_GRAVEL_TO_FLOOR[1]>RIDGE_GRAVEL_TO_FLOOR[0]);
  light.dispose();
+});
+
+test('foliage variation: one shade per plant from its position, mean unchanged, a few turning early',()=>{
+ let n=0,early=0;const mean=[0,0,0],sq=[0,0,0];
+ for(let i=0;i<4000;i++){const x=-900+i*.913*1.7%1800,z=-1200+i*7.37%2400,c=foliageTint(x,z);n++;if(c[0]/c[2]>1.6)early++;for(let k=0;k<3;k++){mean[k]+=c[k];sq[k]+=c[k]*c[k]}}
+ const m=mean.map(v=>v/n),sd=sq.map((v,k)=>Math.sqrt(v/n-m[k]*m[k]));
+ assert.ok(Math.abs((m[0]+m[1]+m[2])/3-.98)<.04,'about the same brightness on average');assert.ok(sd.every(v=>v>.04),'visibly varied');
+ assert.ok(early/n>.02&&early/n<.12,`a few early-turning plants (${(early/n*100).toFixed(1)}%)`);
+ assert.deepEqual(foliageTint(12.5,-80),foliageTint(12.5,-80),'deterministic');
+ assert.ok(FOLIAGE_TINT.includes('vec3 foliageTint(vec2 p)'));
+ const forest=readFileSync('src/ridge/forest.ts','utf8');assert.ok(forest.includes("forestTint=foliageTint(instanceMatrix[3].xz)"),'near trees and far cards share the tint');
 });
