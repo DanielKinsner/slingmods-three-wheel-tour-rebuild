@@ -15,6 +15,8 @@ import {execFileSync} from 'node:child_process';
 const [label,only]=process.argv.slice(2);
 assert.ok(label&&/^[\w.-]+$/.test(label),'usage: capture-looks.mjs <label> [slot,slot]');
 const base=process.env.BASE_URL||'http://127.0.0.1:5186',out=path.resolve('.tools/graphics',label);
+// QUALITY=ultra (or medium/low) for a preset census; default High, as every earlier label.
+const quality=process.env.QUALITY||'high';assert.ok(['low','medium','high','ultra'].includes(quality),'QUALITY must be low, medium, high or ultra');
 const DEFAULT=[
  {id:'express-dusk-rain',query:'scene=express&route=express&visual=2026&mode=race&look=dusk-rain',frames:[900,1800]},
  {id:'harbor-after-rain',query:'scene=express&route=harbor&visual=spyder&mode=race&look=after-rain',frames:[900,1800]},
@@ -27,6 +29,7 @@ EXTRA=[
  {id:'harbor-day',query:'scene=express&route=harbor&visual=spyder&mode=race&look=day',frames:[900,1800]},
  {id:'harbor-golden-hour',query:'scene=express&route=harbor&visual=spyder&mode=race&look=golden-hour',frames:[900,1800]},
  {id:'express-day',query:'scene=express&route=express&visual=2026&mode=race&look=day',frames:[900,1800]},
+ {id:'harbor-night',query:'scene=express&route=harbor&visual=spyder&mode=race&look=night',frames:[900,1800]},
 ],SLOTS=only?[...DEFAULT,...EXTRA].filter(s=>only.split(',').includes(s.id)):DEFAULT;
 assert.ok(SLOTS.length,'no matching slot');
 await fs.mkdir(out,{recursive:true});
@@ -37,13 +40,13 @@ const drivers={road:await bundle('scripts/story-parity-driver.ts','GraphicsRoad'
 
 // Full Chromium, not the headless shell: the shell can silently fall back to software rendering.
 const browser=await chromium.launch({channel:'chromium',headless:true,args:['--use-angle=d3d11','--mute-audio']});
-const summary={label,commit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),dirty:execFileSync('git',['status','--porcelain','--','src'],{encoding:'utf8'}).trim().split('\n').filter(Boolean),base,viewport:[1600,900],quality:'high',slots:[]};
+const summary={label,commit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),dirty:execFileSync('git',['status','--porcelain','--','src'],{encoding:'utf8'}).trim().split('\n').filter(Boolean),base,viewport:[1600,900],quality,slots:[]};
 try{
  for(const slot of SLOTS){
   const context=await browser.newContext({viewport:{width:1600,height:900},deviceScaleFactor:1});
   await context.addInitScript(()=>{localStorage.setItem('slingmods-race-films','off')});
   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
-  await page.goto(`${base}/?${slot.query}&quality=high&test=1&profile=1&clock=controlled`,{timeout:120000});
+  await page.goto(`${base}/?${slot.query}&quality=${quality}&test=1&profile=1&clock=controlled`,{timeout:120000});
   await page.waitForFunction(()=>window.__EXPRESS?.ready||document.querySelector('.preview-recovery'),null,{timeout:180000});
   assert.equal(await page.locator('.preview-recovery').count(),0,slot.id+' opened recovery');
   await page.addScriptTag({content:slot.rally?drivers.rally:drivers.road});
