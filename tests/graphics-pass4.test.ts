@@ -9,6 +9,8 @@ import {prepareSurfaceMaterial,TURF_SATURATION,TURF_GAIN,TURF_STRIPE_METRES} fro
 import {GroundLight} from '../src/presentation/ground-light';
 import {RIDGE_SUN,ridgeHazeSky,ridgeSkyColour,ridgeSkyPixels,ridgeRoadFinish,ridgePaintWear,RIDGE_WHEEL_TRACKS,RIDGE_EDGE_DUST} from '../src/ridge/presentation';
 import {foliageTint,FOLIAGE_TINT,RIDGE_GRAVEL_TO_FLOOR} from '../src/ridge/forest';
+import {sandstone,RALLY_BERM} from '../src/rally/presentation';
+import {rallyFoliage} from '../src/rally/vegetation';
 
 const smoothstep=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
 /** A stand-in shader with every hook the race materials and ground-light.ts look for. */
@@ -107,4 +109,19 @@ test('foliage variation: one shade per plant from its position, mean unchanged, 
  assert.deepEqual(foliageTint(12.5,-80),foliageTint(12.5,-80),'deterministic');
  assert.ok(FOLIAGE_TINT.includes('vec3 foliageTint(vec2 p)'));
  const forest=readFileSync('src/ridge/forest.ts','utf8');assert.ok(forest.includes("forestTint=foliageTint(instanceMatrix[3].xz)"),'near trees and far cards share the tint');
+});
+
+test('Redstone: sandstone beds, varnish and dusty tops in the rock shader; foliage glows against the sun; berm inside the edge',()=>{
+ const rock=new THREE.MeshStandardMaterial({vertexColors:true});sandstone(rock,'redstone-1');const a=standard();rock.onBeforeCompile(a as never,undefined as never);
+ assert.ok(a.vertexShader.includes('rkWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz')&&a.fragmentShader.includes('rkBed')&&a.fragmentShader.includes('rkStreak'));
+ assert.ok(a.fragmentShader.indexOf('#include <color_fragment>')<a.fragmentShader.indexOf('rkBed'),'beds tint the authored strata colour, after it is applied');
+ assert.ok(a.fragmentShader.includes('reflectedLight.indirectDiffuse*=vec3(.95,1.,1.12)*(1.-.4*rkFar)'),'shade separates from sun, more so on far mesas');
+ assert.equal(rock.customProgramCacheKey(),'rally-sandstone-v1-redstone-1');
+ const leaves=new THREE.MeshStandardMaterial(),sun=new THREE.Vector3(0,1,0);rallyFoliage(leaves,sun,'oak',1.25);const b=standard();leaves.onBeforeCompile(b as never,undefined as never);
+ assert.ok(b.vertexShader.includes('foliageTint(instanceMatrix[3].xz)')&&b.fragmentShader.includes('rallyToward')&&b.fragmentShader.includes('rallyTint*1.25'));
+ assert.equal((b.uniforms.rallySun as {value:THREE.Vector3}).value,sun,'lit by the route sun');
+ assert.ok(RALLY_BERM>7&&RALLY_BERM<9,'the berm sits inside the 9 m dirt edge');
+ const rally=readFileSync('src/rally/presentation.ts','utf8');
+ assert.ok(rally.includes("shoulder.customProgramCacheKey=()=> 'rally-verge-v1'")&&rally.includes("dirtMat.customProgramCacheKey=()=> 'rally-dirt-ruts-v2'"));
+ assert.ok(rally.includes('const vegetation=await loadRallyVegetation(renderer,scenicHeight,sun)'),'broadleaf trees take the same sun');
 });
