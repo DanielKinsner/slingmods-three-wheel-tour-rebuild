@@ -59,12 +59,76 @@ export function ridgeBackdrop(preset:'day'|'night',sun:THREE.Vector3){
   }`});
  return{geometry:g,material};
 }
-/** Dedicated low afternoon / blue-hour sky. Reuses the one-sun, two-headlight budget. */
-export function loadRidgeAtmosphere(scene:THREE.Scene,renderer:THREE.WebGLRenderer,preset:'day'|'night'){
- const night=preset==='night',w=512,h=256,data=new Uint16Array(w*h*4),half=THREE.DataUtils.toHalfFloat,sun=new THREE.Vector3(-.74,.29,-.60).normalize();
- for(let y=0;y<h;y++)for(let x=0;x<w;x++){const lat=(.5-(y+.5)/h)*Math.PI,lng=((x+.5)/w-.5)*Math.PI*2,dir=new THREE.Vector3(Math.cos(lat)*Math.cos(lng),Math.sin(lat),Math.cos(lat)*Math.sin(lng)),t=Math.pow(Math.max(0,dir.y),.45),haze=Math.exp(-Math.abs(dir.y)*9),warm=Math.max(0,dir.dot(sun));let c:THREE.Color;if(night)c=new THREE.Color().setRGB(.095+.20*haze,.15+.15*haze,.26+.10*haze);else c=new THREE.Color().setRGB(.65-.32*t+.27*haze*warm,.62-.15*t+.06*haze,.62-.03*t-.12*haze*warm);if(dir.y<0)c.multiplyScalar(.4);if(!night){const a=dir.angleTo(sun),core=Math.exp(-((a/.03)**2)),halo=Math.exp(-a/.22);c.r+=1.1*core+.12*halo;c.g+=.85*core+.08*halo;c.b+=.55*core+.04*halo}data.set([half(c.r),half(c.g),half(c.b),half(1)],(y*w+x)*4)}
- // One texel spans ~0.7 degrees, so the texture only carries a soft, filtered halo (and its light for the probe); the round disc is a sprite.
- const tex=new THREE.DataTexture(data,w,h,THREE.RGBAFormat,THREE.HalfFloatType);tex.magFilter=tex.minFilter=THREE.LinearFilter;tex.mapping=THREE.EquirectangularReflectionMapping;tex.flipY=true;tex.needsUpdate=true;const pmrem=new THREE.PMREMGenerator(renderer),probe=pmrem.fromEquirectangular(tex);pmrem.dispose();scene.background=tex;scene.environment=probe.texture;scene.environmentIntensity=night?1.0:1.2;renderer.toneMappingExposure=night?1.15:1.08;scene.userData.outdoorSunDirection=sun.toArray();scene.userData.outdoorEnvironment={source:'Original procedural Appalachian atmosphere',preset:night?'blue-hour':'late-afternoon',sunElevationDegrees:Math.asin(sun.y)*180/Math.PI,sunDisc:!night};
+export const RIDGE_SUN=new THREE.Vector3(-.74,.29,-.60).normalize();
+/** The pass-1 sky: a cloud-free haze gradient. Since graphics pass 4 it lights the scene (the probe) and no longer shows,
+ *  so the clouds above it cannot shift the tuned ambient balance (sun 3.3, fill .6, exposure 1.08). Linear RGB. */
+export function ridgeHazeSky(x:number,y:number,z:number,night:boolean,out:number[]){
+ const t=Math.pow(Math.max(0,y),.45),haze=Math.exp(-Math.abs(y)*9),warm=Math.max(0,x*RIDGE_SUN.x+y*RIDGE_SUN.y+z*RIDGE_SUN.z);
+ if(night){out[0]=.095+.20*haze;out[1]=.15+.15*haze;out[2]=.26+.10*haze}else{out[0]=.65-.32*t+.27*haze*warm;out[1]=.62-.15*t+.06*haze;out[2]=.62-.03*t-.12*haze*warm}
+ if(y<0){out[0]*=.4;out[1]*=.4;out[2]*=.4}
+}
+// Value noise for the clouds: a seeded 256 x 256 lattice, wrapped, smoothstep-interpolated. Deterministic.
+let skyLattice:Float32Array|undefined;
+function skyNoise(x:number,y:number){
+ if(!skyLattice){skyLattice=new Float32Array(65536);let s=0x51d6e;for(let i=0;i<65536;i++){s=(Math.imul(s,1664525)+1013904223)>>>0;skyLattice[i]=s/4294967296}}
+ const xi=Math.floor(x),yi=Math.floor(y),fx=x-xi,fy=y-yi,u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy),x0=xi&255,x1=(xi+1)&255,y0=(yi&255)<<8,y1=((yi+1)&255)<<8,l=skyLattice;
+ const a=l[y0+x0],b=l[y0+x1],c=l[y1+x0],d=l[y1+x1];return a+(b-a)*u+(c-a+(a-b+d-c)*u)*v;
+}
+/** Fractal noise, 0..1; each octave doubles the frequency and turns 37 degrees so no lattice axis shows. */
+function skyFbm(x:number,y:number,octaves:number){let sum=0,weight=0,amp=.5;for(let i=0;i<octaves;i++){sum+=amp*skyNoise(x,y);weight+=amp;const nx=x*1.6-y*1.2+17.3;y=x*1.2+y*1.6+9.1;x=nx;amp*=.5}return sum/weight}
+const SUN_FLAT=Math.hypot(RIDGE_SUN.x,RIDGE_SUN.z),SUN_X=RIDGE_SUN.x/SUN_FLAT,SUN_Z=RIDGE_SUN.z/SUN_FLAT;
+/** Cloud cores (grey-violet), sunlit edges (warm white) and the silver rim near the sun, linear RGB. */
+const CLOUD_SHADE=[.42,.44,.52],CLOUD_LIT=[1.15,1.02,.86],CLOUD_SILVER=[1,.8,.55];
+/**
+ * The visible Smoky Ridge sky (graphics pass 4), linear RGB. Late afternoon: a hazy blue overhead, pale near the horizon,
+ * warm towards the low sun, with scattered cumulus on a flat cloud deck: sunlit edges on the sun side, grey-violet cores,
+ * silver rims near the sun, thinning into the haze at the horizon. Blue hour keeps the pass-1 gradient and only adds
+ * thin cloud bands a shade darker than the sky behind them, so it never brightens.
+ */
+export function ridgeSkyColour(x:number,y:number,z:number,night:boolean,out:number[]){
+ const e=Math.max(0,y),flat=Math.hypot(x,z)||1,toward=(x*SUN_X+z*SUN_Z)/flat;
+ if(night)ridgeHazeSky(x,y,z,true,out);
+ else{
+  const side=Math.pow(Math.max(0,toward*.5+.5),2.5)*.85,g=1-Math.exp(-e*5),lift=Math.exp(-e*14)*.05;
+  const hr=.60+(.95-.60)*side,hg=.64+(.78-.64)*side,hb=.70+(.55-.70)*side;
+  out[0]=hr+(.20-hr)*g+lift;out[1]=hg+(.36-hg)*g+lift;out[2]=hb+(.68-hb)*g+lift;
+  // Below the horizon only distant ridges and terrain show; ease into the pass-1 ground tone instead of a hard step.
+  if(y<0){const k=.4+.6*Math.max(0,1+y/.06);out[0]*=k;out[1]*=k;out[2]*=k}
+ }
+ if(y>-.01){
+  // A flat deck: directions near the horizon reach farther across it, so clouds shrink and crowd there as in a real sky.
+  const reach=1/(e+.035),px=x*reach,pz=z*reach,fade=Math.min(1,Math.max(0,(e-.012)/.07));
+  if(night){
+   const n=skyFbm(px*.35+3.1,pz*1.3,3),d=Math.min(1,Math.max(0,(n-.56)/.2))*fade*.55;
+   out[0]*=1-d*.3;out[1]*=1-d*.28;out[2]*=1-d*.22;
+  }else if(fade>0){
+   const cover=.52+.18*(skyNoise(px*.2+41,pz*.2+7)-.5)*2,n=skyFbm(px*.9,pz*.9,5);
+   const d=Math.min(1,Math.max(0,(n-cover)/.14));
+   if(d>0){
+    const ahead=skyFbm(px*.9+SUN_X*.08,pz*.9+SUN_Z*.08,3),lit=Math.min(1,Math.max(0,.5+(n-ahead)*6)),core=Math.min(1,Math.max(0,(n-cover-.06)/.22));
+    const glow=Math.min(1,Math.max(0,lit*.8+(1-core)*.3)),rim=Math.pow(Math.max(0,x*RIDGE_SUN.x+y*RIDGE_SUN.y+z*RIDGE_SUN.z),6)*(1-core)*.7,haze=Math.exp(-e*7)*.5;
+    const k=d*.9*fade;
+    for(let i=0;i<3;i++){let c=CLOUD_SHADE[i]+(CLOUD_LIT[i]-CLOUD_SHADE[i])*glow+CLOUD_SILVER[i]*rim;c+=(out[i]-c)*haze;out[i]+=(c-out[i])*k}
+   }
+  }
+ }
+}
+/** Equirect RGBA (linear, rows north to south, uploaded with flipY) of a Ridge sky, sun halo included. Pure. */
+export function ridgeSkyPixels(w:number,night:boolean,shade:(x:number,y:number,z:number,night:boolean,out:number[])=>void){
+ const h=w/2,data=new Float32Array(w*h*4),cosL=new Float64Array(w),sinL=new Float64Array(w),rgb=[0,0,0],sun=RIDGE_SUN;
+ for(let i=0;i<w;i++){const lng=((i+.5)/w-.5)*Math.PI*2;cosL[i]=Math.cos(lng);sinL[i]=Math.sin(lng)}
+ for(let j=0;j<h;j++){const lat=(.5-(j+.5)/h)*Math.PI,cy=Math.sin(lat),cl=Math.cos(lat);for(let i=0;i<w;i++){const x=cl*cosL[i],z=cl*sinL[i];shade(x,cy,z,night,rgb);
+  // One texel spans a fraction of a degree, so the texture only carries a soft, filtered halo; the round disc is a sprite.
+  if(!night){const a=Math.acos(Math.min(1,Math.max(-1,x*sun.x+cy*sun.y+z*sun.z))),core=Math.exp(-((a/.03)**2)),halo=Math.exp(-a/.22);rgb[0]+=1.1*core+.12*halo;rgb[1]+=.85*core+.08*halo;rgb[2]+=.55*core+.04*halo}
+  const o=(j*w+i)*4;data[o]=rgb[0];data[o+1]=rgb[1];data[o+2]=rgb[2];data[o+3]=1}}
+ return data;
+}
+/** Dedicated low afternoon / blue-hour sky. Reuses the one-sun, two-headlight budget. `width` is the visible sky's
+ *  equirect width (2:1); the cloud-free lighting probe stays at its pass-1 512 px. */
+export function loadRidgeAtmosphere(scene:THREE.Scene,renderer:THREE.WebGLRenderer,preset:'day'|'night',width=1536){
+ const night=preset==='night',sun=RIDGE_SUN.clone();
+ const texture=(w:number,pixels:Float32Array)=>{const data=new Uint16Array(pixels.length);for(let i=0;i<pixels.length;i++)data[i]=THREE.DataUtils.toHalfFloat(pixels[i]);const tex=new THREE.DataTexture(data,w,w/2,THREE.RGBAFormat,THREE.HalfFloatType);tex.magFilter=tex.minFilter=THREE.LinearFilter;tex.mapping=THREE.EquirectangularReflectionMapping;tex.flipY=true;tex.needsUpdate=true;return tex};
+ const lighting=texture(512,ridgeSkyPixels(512,night,ridgeHazeSky)),tex=texture(width,ridgeSkyPixels(width,night,ridgeSkyColour)),pmrem=new THREE.PMREMGenerator(renderer),probe=pmrem.fromEquirectangular(lighting);pmrem.dispose();lighting.dispose();scene.background=tex;scene.environment=probe.texture;scene.environmentIntensity=night?1.0:1.2;renderer.toneMappingExposure=night?1.15:1.08;scene.userData.outdoorSunDirection=sun.toArray();scene.userData.outdoorEnvironment={source:'Original procedural Appalachian atmosphere',preset:night?'blue-hour':'late-afternoon',sunElevationDegrees:Math.asin(sun.y)*180/Math.PI,sunDisc:!night,skyWidth:width,probe:'cloud-free pass-1 haze'};
  // Round sun: a camera-facing quad 2 km out along the light, depth-tested so ridges and trees can hide it. Quad half-width is 5 degrees; r is in degrees.
  let disc:THREE.Mesh|undefined;
  if(!night){const size=2000*Math.tan(5*Math.PI/180),at=new THREE.Vector3(),turn=new THREE.Quaternion(),unit=new THREE.Vector3(1,1,1);disc=new THREE.Mesh(new THREE.PlaneGeometry(size*2,size*2),new THREE.ShaderMaterial({uniforms:{core:{value:new THREE.Color(4.2,3.6,2.6)},glow:{value:new THREE.Color(1,.72,.45)}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform vec3 core;uniform vec3 glow;varying vec2 vUv;

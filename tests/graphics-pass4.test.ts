@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {SPEED_BLUR_TAPS,speedBlurTaps,interleavedGradientNoise} from '../src/presentation/render-pipeline';
+import {RIDGE_SUN,ridgeHazeSky,ridgeSkyColour,ridgeSkyPixels} from '../src/ridge/presentation';
 
 const smoothstep=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
 /** A stand-in shader with every hook the race materials and ground-light.ts look for. */
@@ -29,4 +30,27 @@ test('puddles: the shoreline is anti-aliased about the same centre, so placement
  // Across a shoreline the field is locally a ramp: widening the step symmetrically keeps the wet area exactly the same.
  const wetArea=(half:number)=>{let a=0;for(let x=-2;x<=2;x+=.0005)a+=smoothstep(.64-half,.64+half,.64+x*.3)*.0005;return a};
  assert.ok(Math.abs(wetArea(.08)-wetArea(.5))<1e-3&&Math.abs(wetArea(.08)-2)<1e-3);
+});
+
+test('Smoky Ridge sky: clouds in the visible sky only; the lighting probe is the pass-1 sky, bit for bit',()=>{
+ // The pass-1 formula, verbatim: the probe that lights the scene must not change (sun 3.3, fill .6, exposure 1.08 stay tuned).
+ const old=(night:boolean)=>{const w=512,h=256,out=new Float32Array(w*h*4),sun=new THREE.Vector3(-.74,.29,-.60).normalize();
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const lat=(.5-(y+.5)/h)*Math.PI,lng=((x+.5)/w-.5)*Math.PI*2,dir=new THREE.Vector3(Math.cos(lat)*Math.cos(lng),Math.sin(lat),Math.cos(lat)*Math.sin(lng)),t=Math.pow(Math.max(0,dir.y),.45),haze=Math.exp(-Math.abs(dir.y)*9),warm=Math.max(0,dir.dot(sun));let c:THREE.Color;if(night)c=new THREE.Color().setRGB(.095+.20*haze,.15+.15*haze,.26+.10*haze);else c=new THREE.Color().setRGB(.65-.32*t+.27*haze*warm,.62-.15*t+.06*haze,.62-.03*t-.12*haze*warm);if(dir.y<0)c.multiplyScalar(.4);if(!night){const a=dir.angleTo(sun),core=Math.exp(-((a/.03)**2)),halo=Math.exp(-a/.22);c.r+=1.1*core+.12*halo;c.g+=.85*core+.08*halo;c.b+=.55*core+.04*halo}out.set([c.r,c.g,c.b,1],(y*w+x)*4)}return out};
+ for(const night of[false,true]){const now=ridgeSkyPixels(512,night,ridgeHazeSky),was=old(night);let worst=0;for(let i=0;i<was.length;i++)worst=Math.max(worst,Math.abs(now[i]-was[i]));assert.ok(worst<1e-6,`probe unchanged (${night?'blue hour':'day'})`)}
+ assert.ok(RIDGE_SUN.distanceTo(new THREE.Vector3(-.74,.29,-.60).normalize())<1e-12,'sun direction unchanged');
+ // Day: the visible sky has clouds (bright, varied) and colour (bluer overhead than at the horizon).
+ const w=512,h=256,day=ridgeSkyPixels(w,false,ridgeSkyColour),lum=(i:number)=>.2126*day[i]+.7152*day[i+1]+.0722*day[i+2];
+ // Between 12 and 60 degrees up the clear sky is clearly blue (blue/red > 1.6); cloud is white to grey-violet (< 1.35).
+ let clouds=0,samples=0;const rgb=[0,0,0];
+ for(let y=Math.round(h*(.5-60/180));y<h*(.5-12/180);y++)for(let x=0;x<w;x+=2){const lat=(.5-(y+.5)/h)*Math.PI,lng=((x+.5)/w-.5)*Math.PI*2;ridgeSkyColour(Math.cos(lat)*Math.cos(lng),Math.sin(lat),Math.cos(lat)*Math.sin(lng),false,rgb);samples++;if(rgb[2]/rgb[0]<1.35)clouds++}
+ assert.ok(clouds/samples>.08&&clouds/samples<.6,`scattered cloud, not overcast (${(clouds/samples*100).toFixed(0)}% of the upper sky)`);
+ const zenith=ridgeSkyPixels(64,false,ridgeSkyColour);const top=zenith.subarray(64*2*4,64*2*4+4);assert.ok(top[2]>top[0]*1.5,'a blue sky overhead, not a grey wash');
+ // Brightest point is still the sun.
+ let best=0,at=0;for(let i=0;i<day.length;i+=4)if(lum(i)>best){best=lum(i);at=i/4}
+ const bx=at%w,by=Math.floor(at/w),lat=(.5-(by+.5)/h)*Math.PI,lng=((bx+.5)/w-.5)*Math.PI*2;
+ assert.ok(new THREE.Vector3(Math.cos(lat)*Math.cos(lng),Math.sin(lat),Math.cos(lat)*Math.sin(lng)).angleTo(RIDGE_SUN)<.02);
+ // Blue hour: cloud bands only ever darken the pass-1 sky.
+ const blue=ridgeSkyPixels(256,true,ridgeSkyColour),base=ridgeSkyPixels(256,true,ridgeHazeSky);let darker=0;
+ for(let i=0;i<blue.length;i+=4){for(let c=0;c<3;c++)assert.ok(blue[i+c]<=base[i+c]+1e-9,'never brighter at blue hour');if(blue[i+2]<base[i+2]-1e-4)darker++}
+ assert.ok(darker>0,'and there are some');
 });
