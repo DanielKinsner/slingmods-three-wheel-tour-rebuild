@@ -357,3 +357,16 @@ floor still reads as bare dirt from road height); gravel scatter and small stone
 butte meshes with ledges and talus (the barrel rings are in `scripts/build-rally-scenery.py`); berm stones along the
 Redstone edge; jersey-barrier detail on Harbor; facade detail on the Express warehouses (plain boxes); and a richer
 Express dusk sky (the dusk HDR is a flat wash, an asset choice outside this pass).
+
+**Lead review (same day, before any push).** Checked independently: `tsc --noEmit` clean and 580/580 tests on a fresh
+run; the census above re-read from both `summary.json` files (calls, triangles and pass count identical on all 11
+frames); no new mesh, light, material, texture or render pass in the diff (five new shader patches on existing
+materials, net three extra texture fetches). `p4-final3` was captured one commit before `88c27e4` with the Redstone
+files uncommitted, so Redstone was captured again at the committed code (`review-p4`): frame means and contrast match
+`p4-final3` to the last digit. The two unseen looks now have opt-in capture slots (`harbor-day`, `harbor-golden-hour`,
+`express-day`; named explicitly, never part of the default set) and were viewed: the haze sits at the horizon, the
+mid-ground is not greyed, and there is no colour band where land meets sky. Honest size of each change at full frame:
+clear on the Ridge sky, the Ridge shoulder and road, and Redstone foliage and ruts; modest on the Harbor lawn and haze;
+slight on the speed blur and puddle edges (visible in the 2x crops, easy to miss at speed). Still owed: the owner's eye
+on the before/after, and the quiet-PC speed A/B on High and Ultra (the owner plays on Ultra, which has no dynamic
+resolution).

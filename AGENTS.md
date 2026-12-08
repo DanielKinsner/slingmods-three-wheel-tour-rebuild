@@ -1,3 +1,17 @@
+# Graphics pass 4 (finishing) committed locally, NOT pushed (2026-12-08)
+
+Read `handoff/GRAPHICS-AUDIT.md`, "Pass 4 results" and its "Lead review". Owner chose a two-step plan: free fixes first
+(this pass: zero new objects), then set dressing route by route, Harbor first (not started). Pass 4 is shading only:
+jittered speed blur, anti-aliased puddle shorelines, a clouded Smoky Ridge sky, nearer haze on the Harbor day looks,
+Ridge road wear and a gravel shoulder, a toned-down Harbor lawn, Redstone foliage, ruts and berm. Draw calls and
+triangles are identical to `1aa9dd3` on every capture frame; 580 tests and `tsc --noEmit` pass.
+
+The commits (`f6e736a`..`e113b70`, plus the capture-tool slots and this note) are on local `main` only. Do not push
+`main` until BOTH are done: the owner approves the before/after, and the quiet-PC speed A/B passes on High and Ultra
+(the owner plays on Ultra). The owner edits video on this PC: run the game sparingly. Use
+`scripts/graphics/capture-looks.mjs` only; no live game tab and nothing under `scripts/perf/` while he edits.
+
+---
 # Feel pass + graphics passes 1-3 live; quiet-PC A/B passed (2026-09-29)
 
 Read `handoff/FEEL-PASS.md`. Showroom camera presets swing around the car (`camera-orbit.ts`), the 9 s first-cockpit
