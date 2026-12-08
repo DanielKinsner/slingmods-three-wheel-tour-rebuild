@@ -15,4 +15,6 @@ export const HARBOR_PROPS=['catch-fence','distance-150','distance-100','distance
 /** Everything Phase 1 adds to a flat harbour-side route. */
 /** Harbor and Express tree line (graphics pass 5): the existing P11 eucalyptus imposter atlas. */
 export const TREE_LINE_ATLAS=P11+'ridge-trees/eucalyptus-imposter-baseColor.ktx2';
-export const speedDressingURLs=(route:'express'|'harbor')=>[...BASIS_TRANSCODER_URLS,TREE_LINE_ATLAS,...RACE_ASPHALT_URLS,PUDDLE_MASK_URL,...ROAD_DECAL_URLS,...tracksideAssetURLs(route==='express'?EXPRESS_PROPS:HARBOR_PROPS),...(route==='harbor'?Object.values(HARBOR_WATER_URLS):[])];
+/** Grove trees near the road (graphics pass 5b): eucalyptus LOD1/LOD2 geometry and the half-size leaf atlas. */
+export const TREE_LINE_MESH_URLS={lods:[1,2].map(l=>sceneryGeometryURL(P11+'ridge-trees/eucalyptus-lod'+l+'.glb')),leaves:P11+'ridge-trees/eucalyptus-leaves-baseColor.half.ktx2'};
+export const speedDressingURLs=(route:'express'|'harbor')=>[...BASIS_TRANSCODER_URLS,TREE_LINE_ATLAS,...TREE_LINE_MESH_URLS.lods,TREE_LINE_MESH_URLS.leaves,...RACE_ASPHALT_URLS,PUDDLE_MASK_URL,...ROAD_DECAL_URLS,...tracksideAssetURLs(route==='express'?EXPRESS_PROPS:HARBOR_PROPS),...(route==='harbor'?Object.values(HARBOR_WATER_URLS):[])];

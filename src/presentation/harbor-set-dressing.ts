@@ -7,6 +7,7 @@ import {rasterizeGround,planGroundCover,plantMaterial,crossedCards,shrubCards,Pl
 import {shadeFacades} from './harbor-buildings';
 import {LOT as GYMKHANA_LOT} from '../game/gymkhana';
 import {planMassing,planGroves,hedgeBlock,groveCard,groveMaterial,loadGroveAtlas,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from './harbor-massing';
+import {TreeField,loadTreeMeshes} from './harbor-trees';
 
 /**
  * Harbor district set dressing (graphics pass 5): the flat harbour routes read as a built, planted waterfront. Everything
@@ -84,21 +85,23 @@ export async function loadSetDressing(renderer:THREE.WebGLRenderer,options:SetDr
  const massing=planMassing(route,site,HEDGE_OFFSET[place]),mid=plantMaterial(atlas);
  const hedges=new PlantField(massing.hedges,hedgeBlock(),mid.material,MASSING_PRESET,place+'_hedges',40),shrubs=new PlantField(massing.shrubs,shrubCards(3),mid.material,MASSING_PRESET,place+'_shrubs',40);
  const inGrid=(x:number,z:number)=>x>grid.x0&&z>grid.z0&&x<grid.x0+grid.cols*grid.cell&&z<grid.z0+grid.rows*grid.cell;
- const groves=planGroves(route,[...GROVE_AREA[place]],(x,z)=>inGrid(x,z)?site.lawn(x,z):groveLand[place](x,z),buildingSpots(root)),groveAtlas=await loadGroveAtlas(renderer),treeMaterial=groveMaterial(groveAtlas);
- const trees=new PlantField(groves,groveCard(),treeMaterial,GROVE_PRESET,place+'_tree_line',80);root.add(hedges.mesh,shrubs.mesh,trees.mesh);
+ const groves=planGroves(route,[...GROVE_AREA[place]],(x,z)=>inGrid(x,z)?site.lawn(x,z):groveLand[place](x,z),buildingSpots(root)),groveAtlas=await loadGroveAtlas(renderer),treeMaterial=groveMaterial(groveAtlas),treeMeshes=await loadTreeMeshes(renderer);
+ // Pass 5b: the nearest grove trees are real eucalyptus meshes (LOD1, LOD2), the far ones the imposter (harbor-trees.ts).
+ const trees=new TreeField(groves,treeMeshes?.geometries??[null,null],treeMeshes?.material??null,groveCard(),treeMaterial,GROVE_PRESET,place+'_tree_line');root.add(hedges.mesh,shrubs.mesh,...trees.meshes);
  // Grounding (ground-light.ts, already used by Ridge and Redstone): baked sun shade and contact shade from barriers,
  // buildings, palms, planters, hedges and shrubs on the ground, paving, road and plants within reach of the road.
  const ground=place==='harbor'?harborGround(root,route,massing):{meshes:[] as THREE.Mesh[],casters:groundCasters(root,route,massing)};
  ground.meshes.push(cover.mesh,hedges.mesh,shrubs.mesh);
  const planMs=Math.round(performance.now()-started);let drawn=0,disposed=false;
  return{
-  update(camera:THREE.Vector3,time:number,quality:GraphicsQuality,reduced:boolean){
+  update(camera:THREE.Vector3,time:number,quality:GraphicsQuality,reduced:boolean,view?:THREE.Camera){
    shared.time.value=Number.isFinite(time)?time:0;shared.wind.value=reduced?0:1;shared.range.value=GROUND_COVER_PRESET[quality].range;
    mid.time.value=shared.time.value;mid.wind.value=reduced?0:.25;mid.range.value=MASSING_PRESET[quality].range;
-   drawn=cover.update(camera,quality);hedges.update(camera,quality);shrubs.update(camera,quality);trees.update(camera,quality);
+   drawn=cover.update(camera,quality);hedges.update(camera,quality);shrubs.update(camera,quality);trees.update(camera,quality,view);
+   if(treeMeshes){treeMeshes.time.value=shared.time.value;treeMeshes.wind.value=reduced?0:1}
   },
   ground,
-  inspect:()=>({version:'set-dressing-v1',place,planMs,casters:ground.casters.length,groundMaterials:ground.meshes.length,barriers:barriers?{replaced:barriers.replaced,keptKerbTriangles:barriers.keptKerbTriangles,addedTriangles:barriers.addedTriangles,retiredSeamDraws:barriers.retiredSeamDraws}:null,groundCover:{planned:plants.length,drawn,palmRings:site.palms.length},facades,massing:{hedges:massing.hedges.length,shrubs:massing.shrubs.length,trees:groves.length,drawn:[hedges.mesh.count,shrubs.mesh.count,trees.mesh.count]}}),
-  dispose(){if(disposed)return;disposed=true;barriers?.stencil?.dispose();barriers?.material?.dispose();cover.dispose();hedges.dispose();shrubs.dispose();trees.dispose();shared.material.dispose();mid.material.dispose();treeMaterial.dispose();groveAtlas.dispose();atlas.dispose()},
+  inspect:()=>({version:'set-dressing-v1',place,planMs,casters:ground.casters.length,groundMaterials:ground.meshes.length,barriers:barriers?{replaced:barriers.replaced,keptKerbTriangles:barriers.keptKerbTriangles,addedTriangles:barriers.addedTriangles,retiredSeamDraws:barriers.retiredSeamDraws}:null,groundCover:{planned:plants.length,drawn,palmRings:site.palms.length},facades,massing:{hedges:massing.hedges.length,shrubs:massing.shrubs.length,trees:groves.length,drawn:[hedges.mesh.count,shrubs.mesh.count,trees.counts[2]]},trees:{meshes:!!treeMeshes,lod1:trees.counts[0],lod2:trees.counts[1],imposters:trees.counts[2]}}),
+  dispose(){if(disposed)return;disposed=true;barriers?.stencil?.dispose();barriers?.material?.dispose();cover.dispose();hedges.dispose();shrubs.dispose();trees.dispose();shared.material.dispose();mid.material.dispose();treeMaterial.dispose();groveAtlas.dispose();treeMeshes?.material.dispose();treeMeshes?.leaves.dispose();treeMeshes?.geometries.forEach(g=>g.dispose());atlas.dispose()},
  };
 }

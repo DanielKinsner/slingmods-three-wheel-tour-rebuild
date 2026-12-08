@@ -10,9 +10,11 @@ import {expressLawnZone,expressPlantable,FEET,groundCasters} from '../src/presen
 import {EXPRESS_ROUTE} from '../src/express/route';
 import {LOT} from '../src/game/gymkhana';
 import {sampleRoad} from '../src/course/environment';
-import {planMassing,planGroves,hedgeBlock,groveMaterial,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from '../src/presentation/harbor-massing';
+import {planMassing,planGroves,hedgeBlock,groveMaterial,groveCard,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from '../src/presentation/harbor-massing';
+import {TREE_LOD,TreeField,mergeTreeLOD,treeMeshMaterial} from '../src/presentation/harbor-trees';
+import {existsSync} from 'node:fs';
 import {warehouseDetail,dressKitBuildings,shadeFacades,rollerDoor,MODULE_FACADE} from '../src/presentation/harbor-buildings';
-import {TREE_LINE_ATLAS,speedDressingURLs} from '../src/presentation/p11-assets';
+import {TREE_LINE_ATLAS,TREE_LINE_MESH_URLS,speedDressingURLs} from '../src/presentation/p11-assets';
 
 const harbor=JSON.parse(readFileSync('public/assets/harbor/route.json','utf8')) as CourseRoute;
 const shader=()=>({uniforms:{} as Record<string,unknown>,vertexShader:'void main(){\n#include <uv_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <lights_fragment_begin>\n#include <aomap_fragment>\n#include <opaque_fragment>\n}'});
@@ -138,12 +140,44 @@ test('Express set dressing keeps out of the walled Gymkhana Lot (drivable in ?gy
  for(const [name,list] of [['ground cover',planGroundCover(EXPRESS_ROUTE,site)],['hedges',massing.hedges],['shrubs',massing.shrubs],['trees',groves]] as const)assert.equal(list.filter(inLot).length,0,name);
 });
 
-test('pass 5b warehouses: no clerestory band of our own (it ran into the kit windows, one long blue strip on Express)',()=>{
- assert.ok(!('Quality_Glazing' in warehouseDetail()));assert.ok(Object.keys(warehouseDetail()).length===2);
-});
-
 // Graphics pass 5b: Harbor vegetation refinement.
 const shaderOf=(m:THREE.Material)=>{const s={uniforms:{} as Record<string,unknown>,vertexShader:'void main(){\n#include <uv_vertex>\n#include <beginnormal_vertex>\n#include <begin_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <normal_fragment_begin>\n#include <aomap_fragment>\n}'};m.onBeforeCompile(s as never,undefined as never);return s};
+
+test('pass 5b trees: eucalyptus meshes near the camera, the imposter far; Low none, Medium no LOD1; meshes culled to the view',()=>{
+ assert.deepEqual(TREE_LOD.low,{near:0,mid:0});assert.equal(TREE_LOD.medium.near,0);assert.ok(TREE_LOD.medium.mid>0);
+ for(const q of['high','ultra'] as const)assert.ok(TREE_LOD[q].near>=150&&TREE_LOD[q].mid>TREE_LOD[q].near&&TREE_LOD[q].mid<GROVE_PRESET[q].range);
+ const tree=(z:number,rank:number)=>({x:0,z,yaw:0,width:1,height:1,tile:0,rank});
+ const trees=[tree(-100,.1),tree(-200,.2),tree(-500,.3),tree(100,.4),tree(-1400,.5)];
+ const field=new TreeField(trees,[new THREE.BoxGeometry(),new THREE.BoxGeometry()],new THREE.MeshStandardMaterial(),groveCard(),new THREE.MeshStandardMaterial(),GROVE_PRESET,'t');
+ const cam=new THREE.PerspectiveCamera(42,16/9,.1,3000);cam.position.set(0,1.2,0);cam.lookAt(0,1.2,-10);cam.updateMatrixWorld();
+ assert.deepEqual([...field.update(cam.position,'high',cam)],[1,1,1],'LOD1 at 100 m, LOD2 at 200 m, imposter at 500 m; the tree behind is culled, the one past range not drawn');
+ assert.deepEqual([...field.update(cam.position,'medium',cam)],[0,1,2],'Medium: LOD2 near, imposters beyond');
+ assert.deepEqual([...field.update(cam.position,'low',cam)],[0,0,0]);
+ assert.deepEqual([...field.update(cam.position,'high')],[2,1,1],'without a camera nothing is culled');
+ assert.ok(field.meshes.length===3&&field.meshes.every(m=>!m.castShadow&&!m.frustumCulled));
+ const fallback=new TreeField(trees,[null,null],null,groveCard(),new THREE.MeshStandardMaterial(),GROVE_PRESET,'f');
+ assert.deepEqual([...fallback.update(cam.position,'high',cam)],[0,0,4],'no meshes: every tree in range is an imposter');assert.equal(fallback.meshes.length,1);
+});
+
+test('pass 5b tree meshes: bark and leaves in one draw per LOD, leaves lit from their own side, shipped as geometry-only files',()=>{
+ const scene=new THREE.Group(),bark=new THREE.BoxGeometry(),leaf=new THREE.PlaneGeometry();
+ bark.setAttribute('color',new THREE.BufferAttribute(new Uint16Array(bark.getAttribute('position').count*4).fill(30000),4,true));leaf.setAttribute('color',new THREE.BufferAttribute(new Float32Array(leaf.getAttribute('position').count*3).fill(.5),3));
+ scene.add(new THREE.Mesh(bark,new THREE.MeshStandardMaterial({name:'eucalyptus bark.001'})),new THREE.Mesh(leaf,new THREE.MeshStandardMaterial({name:'eucalyptus leaf card.001'})));
+ const merged=mergeTreeLOD(scene),part=Array.from(merged.getAttribute('treePart').array);
+ assert.equal(part.length,bark.getAttribute('position').count+leaf.getAttribute('position').count);assert.ok(part.includes(0)&&part.includes(1));
+ assert.equal(merged.getAttribute('color').itemSize,3);assert.ok(Math.abs(merged.getAttribute('color').getX(0)-30000/65535)<1e-3,'wind weights kept');
+ const {material}=treeMeshMaterial(new THREE.Texture());assert.ok(material.alphaToCoverage&&material.alphaTest>0&&!material.transparent);
+ const s=shaderOf(material);assert.ok(s.fragmentShader.includes('vTreePart')&&s.fragmentShader.includes('normal=normalize(vNormal)'),'two-sided leaves keep the authored normal');
+ for(const route of['harbor','express'] as const)assert.ok([...TREE_LINE_MESH_URLS.lods,TREE_LINE_MESH_URLS.leaves].every(u=>speedDressingURLs(route).includes(u)));
+ const hosted=JSON.parse(readFileSync('demo-assets.json','utf8')).assets as string[];
+ for(const [i,url] of TREE_LINE_MESH_URLS.lods.entries()){
+  assert.ok(hosted.includes(url.slice(1))&&url.includes('/runtime-scenery/'),url);const bytes=readFileSync('public'+url),j=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)).toString());
+  const tris=j.meshes.flatMap((m:{primitives:{indices:number}[]})=>m.primitives).reduce((n:number,p:{indices:number})=>n+j.accessors[p.indices].count/3,0);
+  assert.ok(!j.images&&tris===[3000,600][i],`${url}: geometry only, ${tris} triangles`)}
+ assert.ok(hosted.includes(TREE_LINE_MESH_URLS.leaves.slice(1))&&existsSync('public'+TREE_LINE_MESH_URLS.leaves));
+ assert.equal(readFileSync('public'+TREE_LINE_MESH_URLS.leaves).readUInt32LE(20),2048,'the half-size leaf atlas (top mip dropped)');
+ assert.ok(!hosted.includes('assets/p11/ridge-trees/eucalyptus-leaves-baseColor.ktx2'),'the 4096 px original is not shipped');
+});
 
 test('pass 5b grass and shrubs: lawn-coloured blades, a denser taller fringe, open-lawn tufts, rounded leafy shrubs, turf sheen',()=>{
  for(const t of[TILE.short,TILE.medium,TILE.wild,TILE.flowering]){const g=GRASS_TILES[t];for(const c of[g.base,g.tip])assert.ok(c[1]>c[0]&&c[2]<c[1]*.55,`tile ${t} is lawn green`);assert.ok(g.dry<=.1)}

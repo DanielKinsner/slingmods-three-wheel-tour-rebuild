@@ -14,6 +14,9 @@ import {TILE,hash2,routeDistanceGrid,type Plant,type CoverSite} from './harbor-g
  */
 /** From eucalyptus-imposter.json: the 8 views' square world size and the crown-centred card offset. */
 export const EUCALYPTUS={width:24.94,center:[.327,9.314] as const};
+/** Imposter albedo against the mesh trees (pass 5b): the card is lit flat from above and its baked colour is olive, so it
+ *  read pale and yellow beside the palms; darker and bluer here, it meets the LOD1 meshes at the switch distance. */
+export const IMPOSTER_TINT=[.104,.208,.146] as const;
 export const MASSING_PRESET:Record<GraphicsQuality,{share:number;range:number}>={low:{share:0,range:0},medium:{share:.6,range:110},high:{share:.85,range:160},ultra:{share:1,range:220}};
 export const GROVE_PRESET:Record<GraphicsQuality,{share:number;range:number}>={low:{share:0,range:0},medium:{share:.6,range:700},high:{share:1,range:950},ultra:{share:1,range:1300}};
 /** Hedge line offset from the centre line (m) per place: a few metres behind the barrier or rail feet. */
@@ -86,10 +89,10 @@ export function groveMaterial(map:THREE.Texture){
    vec3 center=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;vec3 view=normalize(vec3(cameraPosition.x-center.x,0.,cameraPosition.z-center.z));
    float yaw=atan(instanceMatrix[2].x,instanceMatrix[2].z);float angle=mod(atan(view.x,view.z)-yaw+6.2831853,6.2831853);float frame=mod(floor(angle/0.78539816+.5),8.);groveCell=vec2(mod(frame,4.),floor(frame/4.));
    vec3 right=vec3(view.z,0.,-view.x);vec3 localRight=transpose(mat3(instanceMatrix))*right/length(instanceMatrix[0].xyz);transformed=localRight*position.x+vec3(0.,position.y,0.);
-   groveTint=foliageTint(center.xz)*vec3(1.,1.,.94);`);
+   groveTint=foliageTint(center.xz)*vec3(${IMPOSTER_TINT.join(',')});`);
   shader.fragmentShader='varying vec2 groveCell;varying vec3 groveTint;\n'+shader.fragmentShader.replace('#include <map_fragment>',`vec2 atlasUv=(groveCell+vec2(clamp(vMapUv.x,.002,.998),clamp(1.-vMapUv.y,.002,.998)))/vec2(4.,2.);diffuseColor*=texture2D(map,atlasUv);diffuseColor.rgb*=groveTint*mix(.72,1.06,smoothstep(.1,.75,vMapUv.y));`);
  };
- m.customProgramCacheKey=()=>'harbor-tree-line-v1';
+ m.customProgramCacheKey=()=>'harbor-tree-line-v2';
  return m;
 }
 export function groveCard(){const g=new THREE.PlaneGeometry(EUCALYPTUS.width,EUCALYPTUS.width);g.translate(EUCALYPTUS.center[0],EUCALYPTUS.center[1],0);return g}
