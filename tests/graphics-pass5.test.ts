@@ -6,7 +6,7 @@ import type {CourseRoute} from '../src/course/environment';
 import {BARRIER_PROFILE,jerseyBarrierGeometry,roadSideOf,barrierMaterial} from '../src/presentation/harbor-barriers';
 import {projectRoad} from '../src/course/environment';
 import {CoverageGrid,routeDistanceGrid,planGroundCover,PlantField,plantMaterial,crossedCards,GROUND_COVER_PRESET,GRASS_TILES,TILE} from '../src/presentation/harbor-ground-cover';
-import {expressLawnZone,FEET} from '../src/presentation/harbor-set-dressing';
+import {expressLawnZone,FEET,groundCasters} from '../src/presentation/harbor-set-dressing';
 import {sampleRoad} from '../src/course/environment';
 import {planMassing,planGroves,hedgeBlock,groveMaterial,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from '../src/presentation/harbor-massing';
 import {warehouseDetail,dressKitBuildings,shadeFacades,rollerDoor,MODULE_FACADE} from '../src/presentation/harbor-buildings';
@@ -116,4 +116,12 @@ test('buildings: warehouse detail merged into the kit primitives, inside its wal
  const s={uniforms:{} as Record<string,{value:number}>,vertexShader:'void main(){\n#include <project_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <emissivemap_fragment>\n}'};stucco.onBeforeCompile(s as never,undefined as never);
  assert.ok(s.fragmentShader.includes('fcSeam')&&s.fragmentShader.includes('totalEmissiveRadiance+=fcOn')&&s.uniforms.facadeNight.value===1);
  assert.ok(stucco.customProgramCacheKey().endsWith('|harbor-facade-v1'));
+});
+
+test('grounding: barrier contact strips, building and palm shade, all within reach of the road',()=>{
+ const casters=groundCasters(new THREE.Group(),harbor,{hedges:[{x:0,z:-100,yaw:0,width:2.4,height:1,tile:8,rank:0}],shrubs:[]});
+ assert.equal(casters.filter(c=>c.opacity===0).length,248*4,'four contact blobs a barrier, no sun shadow of their own');
+ assert.ok(casters.every(c=>projectRoad(harbor,c.x,c.z).distance<60));
+ assert.ok(casters.some(c=>c.opacity===.5&&c.high===1),'hedges shade the lawn');
+ const route=readFileSync('src/express.ts','utf8');assert.ok(route.includes('groundSource.casters.push(...setDressing.ground.casters)'),'handed to the existing ground light');
 });

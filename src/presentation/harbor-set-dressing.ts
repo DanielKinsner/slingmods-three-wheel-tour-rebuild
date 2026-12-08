@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type {CourseRoute} from '../course/environment';
+import {projectRoad,type CourseRoute} from '../course/environment';
 import type {GraphicsQuality} from './graphics-settings';
+import type {GroundCaster} from './ground-light';
 import {dressHarborBarriers} from './harbor-barriers';
-import {rasterizeGround,planGroundCover,plantMaterial,crossedCards,PlantField,grassAtlas,GROUND_COVER_PRESET,type CoverSite} from './harbor-ground-cover';
+import {rasterizeGround,planGroundCover,plantMaterial,crossedCards,PlantField,grassAtlas,GROUND_COVER_PRESET,type CoverSite,type Plant} from './harbor-ground-cover';
 import {shadeFacades} from './harbor-buildings';
 import {planMassing,planGroves,hedgeBlock,groveCard,groveMaterial,loadGroveAtlas,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from './harbor-massing';
 
@@ -34,6 +35,32 @@ function buildingSpots(root:THREE.Object3D){const out:{x:number;z:number}[]=[],m
  root.traverse(o=>{if(!(o instanceof THREE.InstancedMesh))return;const module=typeof o.userData.module==='string'?o.userData.module:o.name.match(/^Express_([A-Za-z]+\d?)_/)?.[1];if(!module||!BUILDING.test(module)||o.userData.lodLevel>0)return;
   for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);m.premultiply(o.matrixWorld);p.setFromMatrixPosition(m);if(!out.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<1))out.push({x:p.x,z:p.z})}});
  return out}
+/** Ground the bake shades on Harbor: lawn, paving, quay, planted beds and the race asphalt. Express patches its own. */
+const HARBOR_GROUND=/^(Quality_Maintained_Turf|Quality_Cast_Concrete|Harbor_Concrete|Quality_Quay_Concrete|Quality_Planted_Ground|P11_race_asphalt)$/;
+function harborGround(root:THREE.Object3D,route:CourseRoute,massing:{hedges:Plant[];shrubs:Plant[]}){
+ const meshes:THREE.Mesh[]=[];root.traverse(o=>{if(o instanceof THREE.Mesh&&!Array.isArray(o.material)&&HARBOR_GROUND.test((o.material as THREE.Material).name))meshes.push(o)});
+ return{meshes,casters:groundCasters(root,route,massing)};
+}
+/**
+ * Casters within 60 m of the road (the bake covers them at ~0.25 m a texel; far groves stay out of it): barrier contact
+ * strips, building footprints with long low-sun shadows, palm crowns, planters, hedges and shrubs.
+ */
+export function groundCasters(root:THREE.Object3D,route:CourseRoute,massing:{hedges:Plant[];shrubs:Plant[]}){
+ const casters:GroundCaster[]=[],near=(x:number,z:number)=>projectRoad(route,x,z).distance<60,m=new THREE.Matrix4(),p=new THREE.Vector3(),s=new THREE.Vector3(),q=new THREE.Quaternion(),box=new THREE.Box3();
+ for(const b of route.colliders)if(b.id.startsWith('barrier')){const yaw=b.yaw??0,lx=Math.sin(yaw),lz=Math.cos(yaw);for(const t of[-.375,-.125,.125,.375])casters.push({x:b.center[0]+lx*t*b.size[2],z:b.center[2]+lz*t*b.size[2],low:0,high:.8,radius:.3,opacity:0,contact:.45,contactRadius:1.1})}
+ root.updateMatrixWorld(true);
+ root.traverse(o=>{if(!(o instanceof THREE.InstancedMesh)||o.userData.lodLevel>0)return;const module=typeof o.userData.module==='string'?o.userData.module:o.name.match(/^Express_([A-Za-z]+\d?)_/)?.[1];if(!module)return;
+  const palm=/^palm/.test(module)&&/Frond/.test((o.material as THREE.Material).name),building=BUILDING.test(module)&&/Stucco|Aluminum/.test((o.material as THREE.Material).name),planter=/^(planter|plantgroup)$/.test(module)&&/Leaflets/.test((o.material as THREE.Material).name);
+  if(!palm&&!building&&!planter)return;o.geometry.computeBoundingBox();const g=o.geometry.boundingBox!;
+  for(let i=0;i<o.count;i++){o.getMatrixAt(i,m);m.premultiply(o.matrixWorld);m.decompose(p,q,s);if(!near(p.x,p.z))continue;box.copy(g).applyMatrix4(m);const sx=box.max.x-box.min.x,sz=box.max.z-box.min.z,cx=(box.min.x+box.max.x)/2,cz=(box.min.z+box.max.z)/2;
+   if(palm)casters.push({x:p.x,z:p.z,low:box.min.y-p.y,high:box.max.y-p.y,radius:Math.max(sx,sz)*.32,opacity:.55,contact:.5,contactRadius:.8});
+   else if(building){if(casters.some(c=>c.opacity===.85&&Math.hypot(c.x-cx,c.z-cz)<1))continue;casters.push({x:cx,z:cz,low:0,high:box.max.y-p.y,radius:Math.max(sx,sz)*.46,opacity:.85,contact:.55,contactRadius:Math.max(sx,sz)*.55})}
+   else casters.push({x:cx,z:cz,low:.2,high:box.max.y-p.y,radius:Math.max(sx,sz)*.5,opacity:.4,contact:.5,contactRadius:Math.max(sx,sz)*.6});
+  }});
+ for(const h of massing.hedges)if(near(h.x,h.z))casters.push({x:h.x,z:h.z,low:0,high:h.height,radius:h.width*.5,opacity:.5,contact:.5,contactRadius:h.width*.45});
+ for(const sh of massing.shrubs)if(near(sh.x,sh.z))casters.push({x:sh.x,z:sh.z,low:.15,high:sh.height,radius:sh.width*.45,opacity:.4,contact:.45,contactRadius:sh.width*.5});
+ return casters;
+}
 /** Far land for groves: Harbor's east land and the west bank's strip (the basin between is water); Express west of the quay. */
 const GROVE_AREA={harbor:[-380,-720,760,680],express:[-860,-1460,15,460]} as const;
 const groveLand={harbor:(x:number,_z:number)=>x>-20||x>-385&&x<-100,express:(x:number,z:number)=>x<11&&expressLawnZone(x,z)};
@@ -52,6 +79,10 @@ export async function loadSetDressing(renderer:THREE.WebGLRenderer,options:SetDr
  const inGrid=(x:number,z:number)=>x>grid.x0&&z>grid.z0&&x<grid.x0+grid.cols*grid.cell&&z<grid.z0+grid.rows*grid.cell;
  const groves=planGroves(route,[...GROVE_AREA[place]],(x,z)=>inGrid(x,z)?site.lawn(x,z):groveLand[place](x,z),buildingSpots(root)),groveAtlas=await loadGroveAtlas(renderer),treeMaterial=groveMaterial(groveAtlas);
  const trees=new PlantField(groves,groveCard(),treeMaterial,GROVE_PRESET,place+'_tree_line',80);root.add(hedges.mesh,shrubs.mesh,trees.mesh);
+ // Grounding (ground-light.ts, already used by Ridge and Redstone): baked sun shade and contact shade from barriers,
+ // buildings, palms, planters, hedges and shrubs on the ground, paving, road and plants within reach of the road.
+ const ground=place==='harbor'?harborGround(root,route,massing):{meshes:[] as THREE.Mesh[],casters:groundCasters(root,route,massing)};
+ ground.meshes.push(cover.mesh,hedges.mesh,shrubs.mesh);
  const planMs=Math.round(performance.now()-started);let drawn=0,disposed=false;
  return{
   update(camera:THREE.Vector3,time:number,quality:GraphicsQuality,reduced:boolean){
@@ -59,7 +90,8 @@ export async function loadSetDressing(renderer:THREE.WebGLRenderer,options:SetDr
    mid.time.value=shared.time.value;mid.wind.value=reduced?0:.25;mid.range.value=MASSING_PRESET[quality].range;
    drawn=cover.update(camera,quality);hedges.update(camera,quality);shrubs.update(camera,quality);trees.update(camera,quality);
   },
-  inspect:()=>({version:'set-dressing-v1',place,planMs,barriers:barriers?{replaced:barriers.replaced,keptKerbTriangles:barriers.keptKerbTriangles,addedTriangles:barriers.addedTriangles,retiredSeamDraws:barriers.retiredSeamDraws}:null,groundCover:{planned:plants.length,drawn,palmRings:site.palms.length},facades,massing:{hedges:massing.hedges.length,shrubs:massing.shrubs.length,trees:groves.length,drawn:[hedges.mesh.count,shrubs.mesh.count,trees.mesh.count]}}),
+  ground,
+  inspect:()=>({version:'set-dressing-v1',place,planMs,casters:ground.casters.length,groundMaterials:ground.meshes.length,barriers:barriers?{replaced:barriers.replaced,keptKerbTriangles:barriers.keptKerbTriangles,addedTriangles:barriers.addedTriangles,retiredSeamDraws:barriers.retiredSeamDraws}:null,groundCover:{planned:plants.length,drawn,palmRings:site.palms.length},facades,massing:{hedges:massing.hedges.length,shrubs:massing.shrubs.length,trees:groves.length,drawn:[hedges.mesh.count,shrubs.mesh.count,trees.mesh.count]}}),
   dispose(){if(disposed)return;disposed=true;barriers?.stencil?.dispose();barriers?.material?.dispose();cover.dispose();hedges.dispose();shrubs.dispose();trees.dispose();shared.material.dispose();mid.material.dispose();treeMaterial.dispose();groveAtlas.dispose();atlas.dispose()},
  };
 }
