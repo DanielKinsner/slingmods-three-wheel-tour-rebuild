@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {SPEED_BLUR_TAPS,speedBlurTaps,interleavedGradientNoise} from '../src/presentation/render-pipeline';
 import {LOOKS} from '../src/presentation/time-of-day';
+import {prepareSurfaceMaterial,TURF_SATURATION,TURF_GAIN,TURF_STRIPE_METRES} from '../src/presentation/surface-materials';
 import {RIDGE_SUN,ridgeHazeSky,ridgeSkyColour,ridgeSkyPixels} from '../src/ridge/presentation';
 
 const smoothstep=(a:number,b:number,x:number)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
@@ -67,4 +68,16 @@ test('Harbor haze: after rain takes the horizon colour of its sky and keeps the 
  [haze.r,haze.g,haze.b].forEach((v,c)=>assert.ok(Math.abs(v-horizon[c])/horizon[c]<.15,`channel ${c}: haze ${v.toFixed(3)} vs horizon ${horizon[c].toFixed(3)}`));
  for(const id of['golden-hour']as const)assert.ok(LOOKS[id].fog!.near<=150,'golden hour haze starts nearer too');
  assert.ok(readFileSync('src/presentation/harbor-lighting.ts','utf8').includes("scene.fog=new THREE.Fog(sky,night?240:140,night?900:1000)"),'base day rig: gentle haze from 140 m; night untouched');
+});
+
+test('Harbor lawn: the neon scan is pulled toward a real lawn, with mowing stripes; showroom untouched',()=>{
+ const turf=prepareSurfaceMaterial(new THREE.MeshStandardMaterial(),{kind:'grass',detailOnly:true,tint:false},undefined,{groundY:0}),s=standard();turf.onBeforeCompile(s as never,undefined as never);
+ assert.ok(s.fragmentShader.includes(`mix(vec3(surfaceL),diffuseColor.rgb,${TURF_SATURATION.toFixed(2)})`)&&s.fragmentShader.includes('surfaceStripe'));
+ // The scan's mean colour (sRGB 61, 82, 16): blue at 6% of green is neon; a lawn sits nearer 35-50%.
+ const scan=new THREE.Color().setRGB(61/255,82/255,16/255,THREE.SRGBColorSpace),l=.2126*scan.r+.7152*scan.g+.0722*scan.b;
+ const pulled=[scan.r,scan.g,scan.b].map((v,i)=>(l+(v-l)*TURF_SATURATION)*TURF_GAIN*(i===2?1.15:1));
+ assert.ok(scan.b/scan.g<.08&&pulled[2]/pulled[1]>.35&&pulled[2]/pulled[1]<.6);const lifted=.2126*pulled[0]+.7152*pulled[1]+.0722*pulled[2];assert.ok(lifted/l>1&&lifted/l<1.25,'a little brighter (the scan is dark), never a pale lawn');
+ assert.ok(TURF_STRIPE_METRES>1&&TURF_STRIPE_METRES<2);
+ const room=prepareSurfaceMaterial(new THREE.MeshStandardMaterial(),{kind:'grass',detailOnly:true,tint:false}),r=standard();room.onBeforeCompile(r as never,undefined as never);
+ assert.ok(!r.fragmentShader.includes('surfaceStripe'),'showroom and workbench grass unchanged');
 });

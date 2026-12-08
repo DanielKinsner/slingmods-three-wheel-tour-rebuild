@@ -5,6 +5,9 @@ import {SURFACE_SETS,type SurfaceKind} from './surface-assets';
 type Rule={kind:SurfaceKind;detailOnly:boolean;tint:boolean};
 /** Races only (graphics pass 3): large grass patches, and on flat routes a grime line at the foot of walls and barriers. */
 export type RaceSurface={groundY?:number};
+/** Race turf (graphics pass 4): chroma kept from the scan (1 = untouched), a lift for its dark albedo, and the width of one
+ *  mowing stripe. */
+export const TURF_SATURATION=.68,TURF_GAIN=1.15,TURF_STRIPE_METRES=1.4;
 const SURFACE_NOISE=`float surfaceHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float surfaceNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(surfaceHash(i),surfaceHash(i+vec2(1.,0.)),f.x),mix(surfaceHash(i+vec2(0.,1.)),surfaceHash(i+vec2(1.,1.)),f.x),f.y);}
 `;
@@ -67,9 +70,16 @@ export function prepareSurfaceMaterial(source:THREE.MeshStandardMaterial,rule:Ru
 `+SURFACE_NOISE+shader.fragmentShader;
    // Turf: greener and drier patches at ~55 m and ~13 m, so a field no longer reads as one flat carpet to the horizon.
    // Grass is rough and self-shadowing: at the driver's grazing angle the stock sky sheen washed the whole field to one tone.
+   // Graphics pass 4: the turf scan is neon (its blue channel is near zero), so it is pulled toward a believable lawn; the
+   // patches are domain-warped and gentler, and 1.4 m mowing stripes (lighter or darker with the viewing side) give the
+   // eye lines that converge with the road instead of flat bands.
    if(rule.kind==='grass')shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-    float surfaceMacro=surfaceNoise(vSurfaceWorld.xz/55.)*.6+surfaceNoise(vSurfaceWorld.xz/13.+7.3)*.4;
-    diffuseColor.rgb*=mix(vec3(.55,.64,.45),vec3(1.3,1.18,.72),smoothstep(.38,.62,surfaceMacro));`).replace('#include <aomap_fragment>',`#include <aomap_fragment>
+    float surfaceL=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));diffuseColor.rgb=mix(vec3(surfaceL),diffuseColor.rgb,${TURF_SATURATION.toFixed(2)})*(${TURF_GAIN.toFixed(2)}*vec3(1.,1.,1.15));
+    vec2 surfaceP=vSurfaceWorld.xz+vec2(surfaceNoise(vSurfaceWorld.xz/9.),surfaceNoise(vSurfaceWorld.zx/9.+3.1))*6.;
+    float surfaceMacro=surfaceNoise(surfaceP/55.)*.6+surfaceNoise(surfaceP/13.+7.3)*.4;
+    diffuseColor.rgb*=mix(vec3(.74,.82,.68),vec3(1.2,1.1,.8),smoothstep(.36,.64,surfaceMacro));
+    float surfaceStripe=smoothstep(-.4,.4,sin(vSurfaceWorld.x*${(Math.PI/TURF_STRIPE_METRES).toFixed(4)}))-.5;
+    diffuseColor.rgb*=1.+surfaceStripe*.16*normalize(cameraPosition-vSurfaceWorld).z;`).replace('#include <aomap_fragment>',`#include <aomap_fragment>
     reflectedLight.indirectSpecular*=.35;reflectedLight.directSpecular*=.5;`);
    // Walls, barriers and posts: splash grime at the foot (vertical faces only, never pavement), grounding them on the quay.
    else if(race.groundY!==undefined)shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`{vec3 surfaceUp=(vec4(normal,0.)*viewMatrix).xyz;float surfaceWall=1.-smoothstep(.55,.8,abs(surfaceUp.y));
