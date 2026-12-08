@@ -10,7 +10,8 @@ import {TILE,hash2,routeDistanceGrid,type Plant,type CoverSite} from './harbor-g
  * Harbor horizon and massing (graphics pass 5): clipped hedge runs and shrub groups in the mid-ground behind the barriers,
  * and groves of eucalyptus on the far lawn and the far bank, so the land no longer meets the sky as a bare line. Hedges
  * and shrubs share the ground-cover material and atlas; the groves are the existing P11 eucalyptus imposter, lit (so every
- * look, day to night, shades them like the rest of the scene). Three draws, no shadows. Low draws none.
+ * look, day to night, shades them like the rest of the scene). Three draws, no shadows. Low draws none. Pass 5b: the
+ * trees nearest the camera are the real eucalyptus meshes (harbor-trees.ts), and near-road palms gain companions.
  */
 /** From eucalyptus-imposter.json: the 8 views' square world size and the crown-centred card offset. */
 export const EUCALYPTUS={width:24.94,center:[.327,9.314] as const};
@@ -97,3 +98,25 @@ export function groveMaterial(map:THREE.Texture){
 }
 export function groveCard(){const g=new THREE.PlaneGeometry(EUCALYPTUS.width,EUCALYPTUS.width);g.translate(EUCALYPTUS.center[0],EUCALYPTUS.center[1],0);return g}
 export async function loadGroveAtlas(renderer:THREE.WebGLRenderer){const t=await loadKTX2(renderer,TREE_LINE_ATLAS,{srgb:true,repeat:false,anisotropy:4});t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;return t}
+
+/**
+ * Palm clusters (graphics pass 5b). Harbor's 49 palms near the road (12-45 m out) stood alone; about two in three now get
+ * one or two companions 2.6-3.8 m away, smaller (72-95%), on lawn only, never nearer the road than their parent and never
+ * within 12.3 m of the centre line (behind the barrier line, which has no gap a car fits through), at least 2.2 m from
+ * every other palm, and in the parent's own instance cell (`cell`), so they join the existing palm draws.
+ */
+export type PalmSpot={x:number;z:number;cell:string};
+export type PalmCompanion={parent:number;x:number;z:number;yaw:number;scale:number};
+export function planPalmCompanions(palms:readonly PalmSpot[],lawn:(x:number,z:number)=>boolean,roadDistance:(x:number,z:number)=>number,cell:(x:number,z:number)=>string,minRoad=12.3){
+ const out:PalmCompanion[]=[],taken=palms.map(p=>({x:p.x,z:p.z}));
+ palms.forEach((p,i)=>{
+  const d=roadDistance(p.x,p.z);if(d<12||d>45||hash2(i,7,401)>.68)return;
+  const gx=roadDistance(p.x+1,p.z)-roadDistance(p.x-1,p.z),gz=roadDistance(p.x,p.z+1)-roadDistance(p.x,p.z-1),away=Math.atan2(gz,gx);
+  const n=1+(hash2(i,7,402)<.4?1:0);
+  for(let k=0;k<n;k++)for(let tryIndex=0;tryIndex<6;tryIndex++){
+   const a=away+(hash2(i,k*7+tryIndex,403)-.5)*2.6,r=2.6+1.2*hash2(i,k*7+tryIndex,404),x=p.x+Math.cos(a)*r,z=p.z+Math.sin(a)*r;
+   if(!lawn(x,z)||roadDistance(x,z)<Math.max(minRoad,d-.5)||cell(x,z)!==p.cell||taken.some(q=>Math.hypot(q.x-x,q.z-z)<2.2))continue;
+   taken.push({x,z});out.push({parent:i,x,z,yaw:hash2(i,k,405)*Math.PI*2,scale:.72+.23*hash2(i,k,406)});break}
+ });
+ return out;
+}

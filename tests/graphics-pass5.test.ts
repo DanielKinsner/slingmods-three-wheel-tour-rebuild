@@ -10,7 +10,7 @@ import {expressLawnZone,expressPlantable,FEET,groundCasters} from '../src/presen
 import {EXPRESS_ROUTE} from '../src/express/route';
 import {LOT} from '../src/game/gymkhana';
 import {sampleRoad} from '../src/course/environment';
-import {planMassing,planGroves,hedgeBlock,groveMaterial,groveCard,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from '../src/presentation/harbor-massing';
+import {planMassing,planGroves,hedgeBlock,groveMaterial,groveCard,planPalmCompanions,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from '../src/presentation/harbor-massing';
 import {TREE_LOD,TreeField,mergeTreeLOD,treeMeshMaterial} from '../src/presentation/harbor-trees';
 import {existsSync} from 'node:fs';
 import {warehouseDetail,dressKitBuildings,shadeFacades,rollerDoor,MODULE_FACADE} from '../src/presentation/harbor-buildings';
@@ -177,6 +177,21 @@ test('pass 5b tree meshes: bark and leaves in one draw per LOD, leaves lit from 
  assert.ok(hosted.includes(TREE_LINE_MESH_URLS.leaves.slice(1))&&existsSync('public'+TREE_LINE_MESH_URLS.leaves));
  assert.equal(readFileSync('public'+TREE_LINE_MESH_URLS.leaves).readUInt32LE(20),2048,'the half-size leaf atlas (top mip dropped)');
  assert.ok(!hosted.includes('assets/p11/ridge-trees/eucalyptus-leaves-baseColor.ktx2'),'the 4096 px original is not shipped');
+});
+
+test('pass 5b palm clusters: companions on lawn, behind the barrier line, never nearer the road, spaced, in the parent cell',()=>{
+ const palms=[{x:20,z:0,cell:'a'},{x:-22,z:60,cell:'b'},{x:5,z:120,cell:'c'},{x:60,z:200,cell:'d'},{x:18,z:300,cell:'e'},{x:-30,z:400,cell:'f'}];
+ const lawn=(x:number)=>Math.abs(x)>11,road=(x:number)=>Math.abs(x),cell=(x:number,z:number)=>{let best='',bd=45;for(const p of palms){const d=Math.hypot(p.x-x,p.z-z);if(d<bd){bd=d;best=p.cell}}return best};
+ const out=planPalmCompanions(palms,(x)=>lawn(x),(x)=>road(x),cell),again=planPalmCompanions(palms,(x)=>lawn(x),(x)=>road(x),cell);
+ assert.deepEqual(out,again);assert.ok(out.length>0);
+ assert.ok(out.every(c=>![2,3].includes(c.parent)),'only palms 12-45 m from the road get companions');
+ for(const c of out){const p=palms[c.parent];assert.ok(lawn(c.x)&&road(c.x)>=12.3&&road(c.x)>=road(p.x)-.5&&cell(c.x,c.z)===p.cell&&c.scale>=.72&&c.scale<=.95);
+  assert.ok([...palms,...out.filter(o=>o!==c)].every(q=>Math.hypot(q.x-c.x,q.z-c.z)>=2.2))}
+ const dressing=readFileSync('src/presentation/harbor-set-dressing.ts','utf8');
+ assert.ok(dressing.indexOf('addPalmClusters(root,route')<dressing.indexOf('palms:palmBases(root)'),'clusters join the scene before grass rings and shade read the palms');
+ assert.ok(dressing.includes("options.quality!=='low'?addPalmClusters")&&dressing.includes("quality==='low'?e.base:e.full"),'Low plants no companions, and a switch to Low hides them');
+ assert.ok(dressing.includes("options.quality==='low'?{hedges:[],shrubs:[]}:massing"),'Low bakes no shade for the hedges and shrubs it does not draw');
+ assert.ok(readFileSync('src/express.ts','utf8').includes("night:preset==='night',quality:graphics})"),'the load-time preset reaches the set dressing');
 });
 
 test('pass 5b grass and shrubs: lawn-coloured blades, a denser taller fringe, open-lawn tufts, rounded leafy shrubs, turf sheen',()=>{

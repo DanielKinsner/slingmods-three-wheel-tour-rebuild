@@ -6,7 +6,7 @@ import {dressHarborBarriers} from './harbor-barriers';
 import {rasterizeGround,planGroundCover,plantMaterial,crossedCards,shrubCards,PlantField,grassAtlas,GROUND_COVER_PRESET,type CoverSite,type Plant} from './harbor-ground-cover';
 import {shadeFacades} from './harbor-buildings';
 import {LOT as GYMKHANA_LOT} from '../game/gymkhana';
-import {planMassing,planGroves,hedgeBlock,groveCard,groveMaterial,loadGroveAtlas,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET} from './harbor-massing';
+import {planPalmCompanions,planMassing,planGroves,hedgeBlock,groveCard,groveMaterial,loadGroveAtlas,MASSING_PRESET,GROVE_PRESET,HEDGE_OFFSET,type PalmSpot} from './harbor-massing';
 import {TreeField,loadTreeMeshes} from './harbor-trees';
 
 /**
@@ -14,7 +14,7 @@ import {TreeField,loadTreeMeshes} from './harbor-trees';
  * here is presentation only and sits outside the drivable area (behind the barriers or rails); colliders, routes and
  * physics are untouched.
  */
-export type SetDressingOptions={place:'harbor'|'express';route:CourseRoute;root:THREE.Object3D;night:boolean};
+export type SetDressingOptions={place:'harbor'|'express';route:CourseRoute;root:THREE.Object3D;night:boolean;/** The preset at load: Low plants no palm companions. */quality?:GraphicsQuality};
 /** Barrier or rail feet, lawn side, as centre-line distance (m): Harbor barriers sit at 10 m, Express rails at 11.2 m. */
 export const FEET:Record<SetDressingOptions['place'],[number,number]>={harbor:[10.26,11.3],express:[11.45,12.5]};
 const PLANT_BAND=50;
@@ -73,11 +73,30 @@ export function groundCasters(root:THREE.Object3D,route:CourseRoute,massing:{hed
 const GROVE_AREA={harbor:[-380,-720,760,680],express:[-860,-1460,15,460]} as const;
 const groveLand={harbor:(x:number,_z:number)=>x>-20||x>-385&&x<-100,express:(x:number,z:number)=>x<11&&expressPlantable(x,z)};
 
+/** Harbor palm clusters (pass 5b): appends the planned companions to every LOD and piece of their parent's instance
+ *  cell, in place (same meshes, same draws), before anything reads the palm positions (grass rings, shade). */
+function addPalmClusters(root:THREE.Object3D,route:CourseRoute,lawn:(x:number,z:number)=>boolean){
+ const extended:{mesh:THREE.InstancedMesh;base:number;full:number}[]=[];
+ const groups=new Map<string,THREE.InstancedMesh[]>();
+ root.traverse(o=>{if(o instanceof THREE.InstancedMesh&&typeof o.userData.module==='string'&&o.userData.module.startsWith('palm')){const key=o.name.split('__lod')[0];groups.set(key,[...(groups.get(key)??[]),o])}});
+ const spots:(PalmSpot&{group:string;index:number})[]=[],m=new THREE.Matrix4(),p=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();
+ for(const [key,meshes] of groups)for(let i=0;i<meshes[0].count;i++){meshes[0].getMatrixAt(i,m);p.setFromMatrixPosition(m);spots.push({x:p.x,z:p.z,cell:key,group:key,index:i})}
+ // The cell of a point is the group whose palms are nearest within 45 m (instance cells are 90 m squares).
+ const cell=(x:number,z:number)=>{let best='',bd=45;for(const t of spots){const d=Math.hypot(t.x-x,t.z-z);if(d<bd){bd=d;best=t.cell}}return best};
+ const companions=planPalmCompanions(spots,lawn,(x,z)=>projectRoad(route,x,z).distance,cell),y=new THREE.Vector3(0,1,0);
+ for(const [key,meshes] of groups){const mine=companions.filter(c=>spots[c.parent].group===key);if(!mine.length)continue;
+  const extra=new Float32Array(mine.length*16);mine.forEach((c,k)=>{meshes[0].getMatrixAt(spots[c.parent].index,m);m.decompose(p,q,s);m.compose(p.set(c.x,p.y,c.z),q.setFromAxisAngle(y,c.yaw),s.multiplyScalar(c.scale));m.toArray(extra,k*16)});
+  for(const mesh of meshes){const n=mesh.count,old=mesh.instanceMatrix,array=new Float32Array((n+mine.length)*16);array.set((old.array as Float32Array).subarray(0,n*16));array.set(extra,n*16);
+   mesh.instanceMatrix=new THREE.InstancedBufferAttribute(array,16).setUsage(old.usage);mesh.count=n+mine.length;mesh.instanceColor=null;mesh.computeBoundingBox();mesh.computeBoundingSphere();extended.push({mesh,base:n,full:n+mine.length})}}
+ return{count:companions.length,extended};
+}
 export async function loadSetDressing(renderer:THREE.WebGLRenderer,options:SetDressingOptions){
  const {place,route,root}=options,started=performance.now();
  const barriers=place==='harbor'?dressHarborBarriers(root,route):undefined,facades=shadeFacades(root,options.night);
  // Ground cover: the lawn is read from the scene itself (turf vs paving, road, roofs and water), then planted.
  const grid=rasterizeGround(root,routeBounds(route,PLANT_BAND+6),.5,place==='express'?(mesh)=>mesh.name==='Express_land'?1:2:undefined);
+ // Palm clusters (pass 5b): companions are appended after each cell's own palms, so a later switch to Low hides them by count.
+ const palms=place==='harbor'&&options.quality!=='low'?addPalmClusters(root,route,(x,z)=>grid.lawn(x,z)):{count:0,extended:[]},palmCompanions=palms.count;
  const site:CoverSite={lawn:place==='express'?(x,z)=>grid.lawn(x,z)&&expressPlantable(x,z):(x,z)=>grid.lawn(x,z),edge:(x,z)=>grid.edge(x,z,.6)||place==='express'&&!expressLawnZone(x+.6,z)||place==='express'&&!expressLawnZone(x-.6,z),feet:FEET[place],palms:palmBases(root)};
  const plants=planGroundCover(route,site,PLANT_BAND),atlas=grassAtlas(),shared=plantMaterial(atlas);
  const cover=new PlantField(plants,crossedCards(2),shared.material,GROUND_COVER_PRESET,place+'_ground_cover');root.add(cover.mesh);
@@ -90,18 +109,21 @@ export async function loadSetDressing(renderer:THREE.WebGLRenderer,options:SetDr
  const trees=new TreeField(groves,treeMeshes?.geometries??[null,null],treeMeshes?.material??null,groveCard(),treeMaterial,GROVE_PRESET,place+'_tree_line');root.add(hedges.mesh,shrubs.mesh,...trees.meshes);
  // Grounding (ground-light.ts, already used by Ridge and Redstone): baked sun shade and contact shade from barriers,
  // buildings, palms, planters, hedges and shrubs on the ground, paving, road and plants within reach of the road.
- const ground=place==='harbor'?harborGround(root,route,massing):{meshes:[] as THREE.Mesh[],casters:groundCasters(root,route,massing)};
+ // Low draws no hedges or shrubs, so it bakes no shade for them either (pass 5 baked it on every preset).
+ const shading=options.quality==='low'?{hedges:[],shrubs:[]}:massing;
+ const ground=place==='harbor'?harborGround(root,route,shading):{meshes:[] as THREE.Mesh[],casters:groundCasters(root,route,shading)};
  ground.meshes.push(cover.mesh,hedges.mesh,shrubs.mesh);
  const planMs=Math.round(performance.now()-started);let drawn=0,disposed=false;
  return{
   update(camera:THREE.Vector3,time:number,quality:GraphicsQuality,reduced:boolean,view?:THREE.Camera){
    shared.time.value=Number.isFinite(time)?time:0;shared.wind.value=reduced?0:1;shared.range.value=GROUND_COVER_PRESET[quality].range;
    mid.time.value=shared.time.value;mid.wind.value=reduced?0:.25;mid.range.value=MASSING_PRESET[quality].range;
+   for(const e of palms.extended)e.mesh.count=quality==='low'?e.base:e.full;
    drawn=cover.update(camera,quality);hedges.update(camera,quality);shrubs.update(camera,quality);trees.update(camera,quality,view);
    if(treeMeshes){treeMeshes.time.value=shared.time.value;treeMeshes.wind.value=reduced?0:1}
   },
   ground,
-  inspect:()=>({version:'set-dressing-v1',place,planMs,casters:ground.casters.length,groundMaterials:ground.meshes.length,barriers:barriers?{replaced:barriers.replaced,keptKerbTriangles:barriers.keptKerbTriangles,addedTriangles:barriers.addedTriangles,retiredSeamDraws:barriers.retiredSeamDraws}:null,groundCover:{planned:plants.length,drawn,palmRings:site.palms.length},facades,massing:{hedges:massing.hedges.length,shrubs:massing.shrubs.length,trees:groves.length,drawn:[hedges.mesh.count,shrubs.mesh.count,trees.counts[2]]},trees:{meshes:!!treeMeshes,lod1:trees.counts[0],lod2:trees.counts[1],imposters:trees.counts[2]}}),
+  inspect:()=>({version:'set-dressing-v1',place,planMs,casters:ground.casters.length,groundMaterials:ground.meshes.length,barriers:barriers?{replaced:barriers.replaced,keptKerbTriangles:barriers.keptKerbTriangles,addedTriangles:barriers.addedTriangles,retiredSeamDraws:barriers.retiredSeamDraws}:null,groundCover:{planned:plants.length,drawn,palmRings:site.palms.length},palmCompanions,facades,massing:{hedges:massing.hedges.length,shrubs:massing.shrubs.length,trees:groves.length,drawn:[hedges.mesh.count,shrubs.mesh.count,trees.counts[2]]},trees:{meshes:!!treeMeshes,lod1:trees.counts[0],lod2:trees.counts[1],imposters:trees.counts[2]}}),
   dispose(){if(disposed)return;disposed=true;barriers?.stencil?.dispose();barriers?.material?.dispose();cover.dispose();hedges.dispose();shrubs.dispose();trees.dispose();shared.material.dispose();mid.material.dispose();treeMaterial.dispose();groveAtlas.dispose();treeMeshes?.material.dispose();treeMeshes?.leaves.dispose();treeMeshes?.geometries.forEach(g=>g.dispose());atlas.dispose()},
  };
 }
