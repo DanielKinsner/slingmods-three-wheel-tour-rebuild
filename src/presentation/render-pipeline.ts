@@ -21,6 +21,11 @@ SHOWROOM_BLOOM={threshold:2.8,intensity:.14};
 const BLOOM_SCATTER=.7,
 /** Intensities are expressed against five full-strength levels (the High preset before scatter), so every preset glows alike. */
 BLOOM_REFERENCE_LEVELS=5;
+/** Speed blur (graphics pass 4): the composite's per-pixel tap jitter, mirrored here for tests. */
+export const SPEED_BLUR_TAPS=10;
+export const interleavedGradientNoise=(x:number,y:number)=>{const f=(v:number)=>v-Math.floor(v);return f(52.9829189*f(x*.06711056+y*.00583715))};
+/** Where along the streak (0 = the pixel, 1 = full reach) each tap samples for a pixel with this jitter. */
+export const speedBlurTaps=(jitter:number)=>[0,...Array.from({length:SPEED_BLUR_TAPS-1},(_,k)=>(k+1-jitter)/(SPEED_BLUR_TAPS-1))];
 export class RenderPipeline {
  quality:GraphicsQuality;readonly resolution=new DynamicResolution();
  private scene=new THREE.Scene();private camera=new THREE.OrthographicCamera(-1,1,1,-1,0,1);private quad:THREE.Mesh;private size=new THREE.Vector2();
@@ -47,7 +52,9 @@ void main(){
  float amount=strength*smoothstep(.30,.95,radius);vec2 sampleUv=vUv;
  if(heatHaze.w>.001){vec2 h=(vUv-heatHaze.xy)*vec2(aspect,1.)/max(.001,heatHaze.z);float mask=max(0.,1.-dot(h,h));sampleUv.x+=sin(h.y*19.-effectTime*8.)*mask*mask*heatHaze.w*.0012;}
  vec3 colour=scene(sampleUv);
- if(amount>.002){vec3 sum=colour;for(int i=1;i<10;i++)sum+=scene(vUv-away*amount*.095*float(i)/9.);colour=sum/10.;}
+ // Ten taps; each pixel slides all of them back by its own fraction of a step (interleaved gradient noise), so trees at the
+ // edge smear smoothly instead of splitting into ten stepped copies. Same reach: the taps still span 0 to the full length.
+ if(amount>.002){float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 sum=colour;for(int i=1;i<10;i++)sum+=scene(vUv-away*amount*.095*(float(i)-jitter)/9.);colour=sum/10.;}
  ${CINEMA_COMPOSITE}
  colour+=texture2D(tBloom,vUv).rgb*bloomIntensity;
  colour*=1.-strength*.30*smoothstep(.55,1.15,radius);
