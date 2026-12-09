@@ -3,15 +3,17 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
 import {sampleRoad,projectRoad} from '../src/course/environment';
-import {cardAtlasMips,drawGrassAtlas,GRASS_TILES} from '../src/presentation/harbor-ground-cover';
+import {cardAtlasMips,drawGrassAtlas,plantMaterial,GRASS_TILES} from '../src/presentation/harbor-ground-cover';
 import {RIDGE_ROUTE,ridgeCrossHeight} from '../src/ridge/route';
 import {FOREST_BUDGET} from '../src/ridge/forest-layout';
 import {CARD,UNDERSTORY_PRESET,LITTER_PRESET,STONE_PRESET,OUTCROP_PRESET,SOLID_CLEAR,planUnderstory,planLitter,planStones,planOutcrops,ridgeRoadFast,ridgeGroundFast,stoneGeometry,flatCard} from '../src/ridge/dressing';
 import {wBeamGeometry,railMatrix,railRunEnds,railTerminalMatrices,railTerminalGeometry,RAIL_BOX,W_PROFILE} from '../src/ridge/guardrails';
+import {delineatorGeometry,delineatorMaterial,REFLECTOR_GAIN} from '../src/ridge/delineators';
 
 const railKeys=new Set(RIDGE_ROUTE.colliders.map(b=>{const m=String(b.id).match(/-(\d+)-(-?1)$/)!;return Math.floor(+m[1]/6)+':'+m[2]}));
 const rails=(s:number,side:number)=>railKeys.has(Math.floor(s/6)+':'+side);
 const distance=(p:{x:number;z:number})=>projectRoad(RIDGE_ROUTE,p.x,p.z).distance;
+const shaderOf=(m:THREE.Material)=>{const s={uniforms:{} as Record<string,unknown>,vertexShader:'void main(){\n#include <uv_vertex>\n#include <beginnormal_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <normal_fragment_begin>\n#include <aomap_fragment>\n#include <emissivemap_fragment>\n}'};m.onBeforeCompile(s as never,undefined as never);return s};
 
 test('pass 6 near grass: card atlas mips keep blade colour in empty texels and keep the alpha-test coverage per tile',()=>{
  const w=64,h=32,rgba=new Uint8Array(w*h*4);// two tiles: thin 2 px green blades on transparent black
@@ -81,3 +83,14 @@ test('pass 6 guardrails: a W-beam in the rails own draw, inside each collision b
  assert.ok(readFileSync('src/presentation/surface-materials.ts','utf8').includes('|Ridge_rail_terminals|'),'terminals take the rails metal finish');
 });
 
+test('pass 6 delineators: the dark posts become delineators whose reflectors catch the headlights at night only',()=>{
+ const g=delineatorGeometry();g.computeBoundingBox();assert.ok(g.boundingBox!.max.y<=1.13&&g.boundingBox!.min.y>=-.11);
+ const parts=new Set(Array.from(g.getAttribute('dlPart').array));for(const k of[0,1,2,3])assert.ok(parts.has(k));
+ const night=delineatorMaterial(true),day=delineatorMaterial(false),s=shaderOf(night.material);
+ assert.ok(s.vertexShader.includes('dlBeam')&&s.fragmentShader.includes('totalEmissiveRadiance+=vDlGlow')&&(s.uniforms.dlNight as {value:number}).value===1);
+ assert.equal((shaderOf(day.material).uniforms.dlNight as {value:number}).value,0,'no glow by day');assert.ok(REFLECTOR_GAIN>1&&REFLECTOR_GAIN<4);
+ const presentation=readFileSync('src/ridge/presentation.ts','utf8');assert.ok(presentation.includes('for(let s=450;s<3140;s+=12)')&&presentation.includes('delineatorGeometry(),delineator.material,posts.length'),'same stations as the old posts, one draw');
+ assert.ok(readFileSync('src/express.ts','utf8').includes('presentation.update(p,t,pipeline.quality,motionReduced(),camera)'),'the camera reaches the reflectors');
+ assert.ok(presentation.includes('if(dressing)groundMeshes.push(...dressing.meshes)')&&presentation.includes('if(dressing)casters.push(...dressing.casters)'));
+ assert.ok(plantMaterial(new THREE.Texture(),{rows:3,topAtZero:true}).material.customProgramCacheKey().includes('top'));
+});
