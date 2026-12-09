@@ -6,6 +6,7 @@ import {sampleRoad,projectRoad} from '../course/environment';
 import {RIDGE_ASSETS} from './assets';
 import {loadRidgeForest,SCENERY_NOISE} from './forest';
 import {loadRidgeDressing} from './dressing';
+import {wBeamGeometry,railMatrix,railTerminalGeometry,railTerminalMatrices} from './guardrails';
 import type {GroundCaster} from '../presentation/ground-light';
 import type {GraphicsQuality} from '../presentation/graphics-settings';
 export {RIDGE_ASSETS} from './assets';
@@ -196,7 +197,12 @@ export async function loadRidgePresentation(scene:THREE.Scene,preset:'day'|'nigh
  add(geometry(snapRidgeLandEdge(land as RidgeMeshData)),materials.terrain,'Ridge_scenic_land_exact_bank_boundary');
  // Distant ridges: one merged, shaded backdrop (see ridgeBackdrop).
  {const backdrop=ridgeBackdrop(preset,new THREE.Vector3().fromArray(scene.userData.outdoorSunDirection??[-.74,.29,-.60]).normalize());add(backdrop.geometry,backdrop.material,'Ridge_distant_ridges').receiveShadow=false}
- const box=new THREE.BoxGeometry(1,1,1),matrix=new THREE.Matrix4(),q=new THREE.Quaternion(),euler=new THREE.Euler();const rails=new THREE.InstancedMesh(box,materials.rail,RIDGE_ROUTE.colliders.length);RIDGE_ROUTE.colliders.forEach((b,i)=>{q.setFromEuler(euler.set(b.pitch??0,b.yaw??0,0,'YXZ'));matrix.compose(new THREE.Vector3().fromArray(b.center as number[]),q,new THREE.Vector3().fromArray(b.size as number[]));rails.setMatrixAt(i,matrix)});rails.name='Ridge_rails_EXACT_collision_boxes';rails.computeBoundingSphere();root.add(rails);
+ const box=new THREE.BoxGeometry(1,1,1),matrix=new THREE.Matrix4(),q=new THREE.Quaternion();
+ // Graphics pass 6: the rails were drawn as their own grey collision boxes. Same instanced draw and the colliders' own
+ // matrices (turned half round where needed so the beam faces the road): a W-beam with a post and blockout at each
+ // joint, inside each box but for the post below it; end terminals at the eight run ends (src/ridge/guardrails.ts).
+ materials.rail.side=THREE.DoubleSide;const rails=new THREE.InstancedMesh(wBeamGeometry(),materials.rail,RIDGE_ROUTE.colliders.length);RIDGE_ROUTE.colliders.forEach((b,i)=>rails.setMatrixAt(i,railMatrix(b,matrix).matrix));rails.name='Ridge_rails_EXACT_collision_boxes';rails.computeBoundingSphere();root.add(rails);
+ const terminalMatrices=railTerminalMatrices(RIDGE_ROUTE.colliders),terminals=new THREE.InstancedMesh(railTerminalGeometry(),materials.rail,terminalMatrices.length);terminalMatrices.forEach((m,i)=>terminals.setMatrixAt(i,m));terminals.name='Ridge_rail_terminals';terminals.computeBoundingSphere();root.add(terminals);
  const posts:number[]=[];for(let s=450;s<3140;s+=12)for(const side of[-1,1]){if(side===1&&s<1400||s>1790&&s<1885)continue;const p=ridgePoint(s,side*10.4);posts.push(p.x,p.y+.30,p.z)}const postMesh=new THREE.InstancedMesh(box,materials.dark,posts.length/3);for(let i=0;i<posts.length;i+=3){matrix.makeScale(.15,.85,.15);matrix.setPosition(posts[i],posts[i+1],posts[i+2]);postMesh.setMatrixAt(i/3,matrix)}postMesh.computeBoundingSphere();root.add(postMesh);
  kit.scene.updateMatrixWorld(true);const library=new Map<string,Map<THREE.Material,THREE.BufferGeometry[]>>();kit.scene.traverse((o:THREE.Object3D)=>{if(!(o instanceof THREE.Mesh))return;const module=o.name.match(/^ridge_(tree\d_(?:near|far))_/)?.[1]??o.name.match(/^ridge_(pavilion|gantry|table|crate|rock\d)/)?.[1];if(!module)return;const m=(Array.isArray(o.material)?o.material[0]:o.material)as THREE.MeshStandardMaterial;if(m.name==='Ridge_bark'){m.map=bark;m.color.set('#777369')}if(m.name==='Ridge_warm_timber')m.map=planks;if(m.name==='Ridge_layered_stone')m.map=stone;if(m.name==='Ridge_broadleaf')m.side=THREE.DoubleSide;const by=library.get(module)??new Map(),gs=by.get(m)??[];gs.push(o.geometry.clone().applyMatrix4(o.matrixWorld));by.set(m,gs);library.set(module,by)});
  const modules=new Map<string,{geometry:THREE.BufferGeometry;material:THREE.Material}[]>();for(const[module,by]of library){const list=[];for(const[material,gs]of by){const geometry=gs.length===1?gs[0]:mergeGeometries(gs)!;if(gs.length>1)gs.forEach(g=>g.dispose());list.push({geometry,material})}modules.set(module,list)}

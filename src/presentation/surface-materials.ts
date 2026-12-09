@@ -22,7 +22,7 @@ const kinds:Record<string,SurfaceKind>={
 export function surfaceRule(material:THREE.Material,meshName:string):Rule|undefined{
  if(!(material instanceof THREE.MeshStandardMaterial)||material.transparent||material.alphaTest>0||material.emissiveIntensity>0&&material.emissive.getHex()!==0||material.onBeforeCompile!==THREE.Material.prototype.onBeforeCompile)return;
  let kind=kinds[material.name];
- if(!kind){if(/^Express_(runoff|curb|edge|center_dashes)$/.test(meshName)||/^Ridge_(edge_|center_dashes)/.test(meshName))kind='concrete';else if(/^(Express_rails_exact_collision_boxes|Ridge_rails_EXACT_collision_boxes|Ridge_signpost)$/.test(meshName))kind='metal';else if(meshName==='Express_land'||/^Ridge_(gravel_|physical_terrain_|scenic_land)/.test(meshName))kind='grass'}
+ if(!kind){if(/^Express_(runoff|curb|edge|center_dashes)$/.test(meshName)||/^Ridge_(edge_|center_dashes)/.test(meshName))kind='concrete';else if(/^(Express_rails_exact_collision_boxes|Ridge_rails_EXACT_collision_boxes|Ridge_rail_terminals|Ridge_signpost)$/.test(meshName))kind='metal';else if(meshName==='Express_land'||/^Ridge_(gravel_|physical_terrain_|scenic_land)/.test(meshName))kind='grass'}
  if(!kind)return;
  return{kind,detailOnly:!!(material.map&&material.normalMap&&material.roughnessMap),tint:kind==='metal'||kind==='concrete'};
 }

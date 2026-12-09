@@ -7,6 +7,7 @@ import {cardAtlasMips,drawGrassAtlas,GRASS_TILES} from '../src/presentation/harb
 import {RIDGE_ROUTE,ridgeCrossHeight} from '../src/ridge/route';
 import {FOREST_BUDGET} from '../src/ridge/forest-layout';
 import {CARD,UNDERSTORY_PRESET,LITTER_PRESET,STONE_PRESET,OUTCROP_PRESET,SOLID_CLEAR,planUnderstory,planLitter,planStones,planOutcrops,ridgeRoadFast,ridgeGroundFast,stoneGeometry,flatCard} from '../src/ridge/dressing';
+import {wBeamGeometry,railMatrix,railRunEnds,railTerminalMatrices,railTerminalGeometry,RAIL_BOX,W_PROFILE} from '../src/ridge/guardrails';
 
 const railKeys=new Set(RIDGE_ROUTE.colliders.map(b=>{const m=String(b.id).match(/-(\d+)-(-?1)$/)!;return Math.floor(+m[1]/6)+':'+m[2]}));
 const rails=(s:number,side:number)=>railKeys.has(Math.floor(s/6)+':'+side);
@@ -62,5 +63,21 @@ test('pass 6 Ridge litter, stones and outcrops: lie on the slope; nothing solid-
  assert.equal(OUTCROP_PRESET.low.share,1);
  const s=stoneGeometry();s.computeBoundingBox();assert.ok(s.boundingBox!.min.y>-.05&&s.getAttribute('position').count/3===80);const f=flatCard();assert.equal(f.getAttribute('normal').getY(0),1);
  const source=readFileSync('src/ridge/dressing.ts','utf8');assert.ok(source.includes('casters:GroundCaster[]=outcrops.map'),'boulders bake contact shade');
+});
+
+test('pass 6 guardrails: a W-beam in the rails own draw, inside each collision box (posts below it), facing the road',()=>{
+ const g=wBeamGeometry();g.computeBoundingBox();const b=g.boundingBox!;
+ assert.ok(b.min.x>=-.5&&b.max.y<=.5&&b.min.z>=-.5&&b.max.z<=.5,'beam, blockout and post top inside the unit box');assert.ok(b.min.y<-3,'the post reaches the ground below the box');
+ assert.ok(W_PROFILE.every(([y,x])=>Math.abs(y)<=RAIL_BOX.height/2&&x-.006>=-RAIL_BOX.width/2));assert.equal(g.getIndex()!.count/3,54);
+ let flipped=0;const corners=[-.5,.5].flatMap(x=>[-.5,.5].flatMap(y=>[-.5,.5].map(z=>new THREE.Vector3(x,y,z))));
+ for(const box of RIDGE_ROUTE.colliders){const own=new THREE.Matrix4().compose(new THREE.Vector3().fromArray(box.center as number[]),new THREE.Quaternion().setFromEuler(new THREE.Euler(box.pitch??0,box.yaw??0,0,'YXZ')),new THREE.Vector3().fromArray(box.size as number[]));
+  const r=railMatrix(box);if(r.flipped)flipped++;const a=corners.map(c=>c.clone().applyMatrix4(own)),c2=corners.map(c=>c.clone().applyMatrix4(r.matrix));
+  assert.ok(c2.every(p=>a.some(q=>q.distanceTo(p)<1e-6)),'the visual occupies exactly the collider');
+  const face=new THREE.Vector3(-1,0,0).applyQuaternion(r.quaternion),p=projectRoad(RIDGE_ROUTE,r.center.x,r.center.z);assert.ok(face.x*(p.x-r.center.x)+face.z*(p.z-r.center.z)>0,'beam face toward the road')}
+ assert.ok(flipped>0&&flipped<RIDGE_ROUTE.colliders.length);
+ const t=railTerminalGeometry();t.computeBoundingBox();assert.ok(t.boundingBox!.max.z<=1e-9&&t.boundingBox!.min.z>=-.13&&t.boundingBox!.max.x<=.13&&t.boundingBox!.min.x>=-.13,'the end piece folds back inside the last box');
+ const ends=railRunEnds(RIDGE_ROUTE.colliders);assert.equal(ends.length,8);const terms=railTerminalMatrices(RIDGE_ROUTE.colliders);assert.equal(terms.length,8);
+ const presentation=readFileSync('src/ridge/presentation.ts','utf8');assert.ok(presentation.includes('new THREE.InstancedMesh(wBeamGeometry(),materials.rail,RIDGE_ROUTE.colliders.length)')&&presentation.includes("rails.name='Ridge_rails_EXACT_collision_boxes'"));
+ assert.ok(readFileSync('src/presentation/surface-materials.ts','utf8').includes('|Ridge_rail_terminals|'),'terminals take the rails metal finish');
 });
 
