@@ -175,7 +175,7 @@ export function routeDistanceGrid(route:CourseRoute,band:number){
 /** Deterministic 0..1 hash of two integers and a salt. */
 export const hash2=(i:number,j:number,salt=0)=>{const s=Math.sin(i*127.1+j*311.7+salt*74.7)*43758.5453;return s-Math.floor(s)};
 
-export type Plant={x:number;z:number;yaw:number;width:number;height:number;tile:number;rank:number;/** Defaults to width (round plants); hedges are longer than deep. */depth?:number};
+export type Plant={x:number;z:number;yaw:number;width:number;height:number;tile:number;rank:number;/** Defaults to width (round plants); hedges are longer than deep. */depth?:number;/** Ground height (m); 0 on the flat Harbor district. */y?:number;/** Ground normal to stand on (sloped Ridge floor); default straight up. */normal?:readonly [number,number,number]};
 export type CoverSite={
  /** Is this point planted lawn (behind the barriers or rails, never on paving, road or under a building)? */
  lawn(x:number,z:number):boolean;
@@ -230,12 +230,12 @@ ${FOLIAGE_TINT}`;
  * reflection and sun glint are cut like the turf's (they kept all of it, and at the driver's grazing angle that sheen read
  * as pale, yellow-grey grass).
  */
-export function plantMaterial(map:THREE.Texture){
- const time={value:0},wind={value:1},range={value:60};
- const material=new THREE.MeshStandardMaterial({name:'Harbor_ground_cover',map,alphaTest:.5,side:THREE.DoubleSide,roughness:1,metalness:0});material.alphaToCoverage=true;
+export function plantMaterial(map:THREE.Texture,atlas:{rows:number;topAtZero?:boolean;name?:string}={rows:ATLAS_ROWS}){
+ const time={value:0},wind={value:1},range={value:60},rows=atlas.rows.toFixed(1);
+ const material=new THREE.MeshStandardMaterial({name:atlas.name??'Harbor_ground_cover',map,alphaTest:.5,side:THREE.DoubleSide,roughness:1,metalness:0});material.alphaToCoverage=true;
  material.onBeforeCompile=shader=>{Object.assign(shader.uniforms,{gcTime:time,gcWind:wind,gcRange:range});
   shader.vertexShader=GROUND_VERTEX+shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
-   vMapUv=vec2((mod(gcData.x,4.)+uv.x)/4.,1.-(floor(gcData.x/4.)+1.-uv.y)/${ATLAS_ROWS}.);`).replace('#include <begin_vertex>',`#include <begin_vertex>
+   vMapUv=vec2((mod(gcData.x,4.)+uv.x)/4.,${atlas.topAtZero?'':'1.-'}(floor(gcData.x/4.)+1.-uv.y)/${rows});`).replace('#include <begin_vertex>',`#include <begin_vertex>
    vec3 gcOrigin=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;
    float gcFade=1.-smoothstep(gcRange*.72,gcRange,distance(cameraPosition.xz,gcOrigin.xz)),gcH=max(0.,position.y);
    transformed.xz+=gcWind*gcH*gcH*.09*vec2(sin(gcTime*1.9+gcOrigin.x*.7+gcData.y*6.),cos(gcTime*1.45+gcOrigin.z*.6));
@@ -244,7 +244,7 @@ export function plantMaterial(map:THREE.Texture){
   shader.fragmentShader='varying vec3 vGcTint;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
    diffuseColor.rgb*=vGcTint;`).replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\n\tnormal=normalize(vNormal);').replace('#include <aomap_fragment>','#include <aomap_fragment>\n\treflectedLight.indirectSpecular*=.3;reflectedLight.directSpecular*=.45;');
  };
- material.customProgramCacheKey=()=>'harbor-ground-cover-v2';
+ material.customProgramCacheKey=()=>`harbor-ground-cover-v2-${rows}-${atlas.topAtZero?'top':'bottom'}`;
  return{material,time,wind,range};
 }
 /** Crossed vertical cards, base at y=0, 1 x 1; normals lean up so the cards light like the ground they grow from. */
@@ -274,8 +274,8 @@ export class PlantField {
  readonly mesh:THREE.InstancedMesh;private buckets=new Map<string,{cx:number;cz:number;start:number;count:number}>();private matrices:Float32Array;private data:Float32Array;private lastKey='';
  constructor(readonly plants:Plant[],geometry:THREE.BufferGeometry,material:THREE.Material,private presets:Record<GraphicsQuality,{share:number;range:number}>,name:string,private bucket=24){
   const key=(p:Plant)=>Math.floor(p.x/bucket)+':'+Math.floor(p.z/bucket),sorted=[...plants].sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:a.rank-b.rank);
-  this.matrices=new Float32Array(sorted.length*16);this.data=new Float32Array(sorted.length*2);const m=new THREE.Matrix4(),q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),pos=new THREE.Vector3(),scale=new THREE.Vector3();
-  sorted.forEach((p,i)=>{m.compose(pos.set(p.x,0,p.z),q.setFromAxisAngle(up,p.yaw),scale.set(p.width,p.height,p.depth??p.width));m.toArray(this.matrices,i*16);this.data[i*2]=p.tile;this.data[i*2+1]=p.rank;const k=key(p),b=this.buckets.get(k);if(b)b.count++;else this.buckets.set(k,{cx:(Math.floor(p.x/bucket)+.5)*bucket,cz:(Math.floor(p.z/bucket)+.5)*bucket,start:i,count:1})});
+  this.matrices=new Float32Array(sorted.length*16);this.data=new Float32Array(sorted.length*2);const m=new THREE.Matrix4(),q=new THREE.Quaternion(),spin=new THREE.Quaternion(),tilt=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),pos=new THREE.Vector3(),scale=new THREE.Vector3();
+  sorted.forEach((p,i)=>{m.compose(pos.set(p.x,p.y??0,p.z),p.normal?q.setFromUnitVectors(up,tilt.set(p.normal[0],p.normal[1],p.normal[2]).normalize()).multiply(spin.setFromAxisAngle(up,p.yaw)):q.setFromAxisAngle(up,p.yaw),scale.set(p.width,p.height,p.depth??p.width));m.toArray(this.matrices,i*16);this.data[i*2]=p.tile;this.data[i*2+1]=p.rank;const k=key(p),b=this.buckets.get(k);if(b)b.count++;else this.buckets.set(k,{cx:(Math.floor(p.x/bucket)+.5)*bucket,cz:(Math.floor(p.z/bucket)+.5)*bucket,start:i,count:1})});
   geometry.setAttribute('gcData',new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1,sorted.length)*2),2).setUsage(THREE.DynamicDrawUsage));
   this.mesh=new THREE.InstancedMesh(geometry,material,Math.max(1,sorted.length));this.mesh.name=name;this.mesh.count=0;this.mesh.frustumCulled=false;this.mesh.castShadow=false;this.mesh.receiveShadow=true;this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.mesh.visible=false;
  }

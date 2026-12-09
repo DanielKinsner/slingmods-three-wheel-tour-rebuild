@@ -2,7 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
+import {sampleRoad,projectRoad} from '../src/course/environment';
 import {cardAtlasMips,drawGrassAtlas,GRASS_TILES} from '../src/presentation/harbor-ground-cover';
+import {RIDGE_ROUTE,ridgeCrossHeight} from '../src/ridge/route';
+import {FOREST_BUDGET} from '../src/ridge/forest-layout';
+import {CARD,UNDERSTORY_PRESET,LITTER_PRESET,STONE_PRESET,OUTCROP_PRESET,SOLID_CLEAR,planUnderstory,planLitter,planStones,planOutcrops,ridgeRoadFast,ridgeGroundFast,stoneGeometry,flatCard} from '../src/ridge/dressing';
+
+const railKeys=new Set(RIDGE_ROUTE.colliders.map(b=>{const m=String(b.id).match(/-(\d+)-(-?1)$/)!;return Math.floor(+m[1]/6)+':'+m[2]}));
+const rails=(s:number,side:number)=>railKeys.has(Math.floor(s/6)+':'+side);
+const distance=(p:{x:number;z:number})=>projectRoad(RIDGE_ROUTE,p.x,p.z).distance;
 
 test('pass 6 near grass: card atlas mips keep blade colour in empty texels and keep the alpha-test coverage per tile',()=>{
  const w=64,h=32,rgba=new Uint8Array(w*h*4);// two tiles: thin 2 px green blades on transparent black
@@ -23,5 +31,36 @@ test('pass 6 near grass: blades fan out of a narrow root instead of standing as 
  const spread=(v:number[])=>{const m=v.reduce((a,b)=>a+b,0)/v.length;return Math.sqrt(v.reduce((a,b)=>a+(b-m)**2,0)/v.length)};
  const tile0=(x:number)=>x<256;assert.ok(spread(tips.filter(tile0))>spread(bases.filter(tile0))*2.5,'tips fan out well beyond the root');
  assert.ok(GRASS_TILES.length===8);
+});
+
+test('pass 6 Ridge sampling: the fast road and cross-section samplers match the route exactly',()=>{
+ for(let i=0;i<600;i++){const s=(i*5.37)%3300-40,o=((i*7.91)%120)-60,a=sampleRoad(RIDGE_ROUTE,s),b=ridgeRoadFast(s);
+  assert.ok(Math.abs(a.x-b.x)<1e-6&&Math.abs(a.z-b.z)<1e-6&&Math.abs((a.y??0)-b.y)<1e-6&&Math.abs(a.dx-b.dx)<1e-9);assert.ok(Math.abs(ridgeCrossHeight(s,o)-ridgeGroundFast(s,o))<1e-6)}
+});
+
+test('pass 6 Ridge understory: Low none, inside the forest cover ranges, densest near the road, soft plants only near it',()=>{
+ for(const p of[UNDERSTORY_PRESET,LITTER_PRESET,STONE_PRESET])assert.equal(p.low.share,0);
+ for(const q of['medium','high','ultra'] as const){assert.equal(UNDERSTORY_PRESET[q].range,FOREST_BUDGET[q].cover);assert.ok(UNDERSTORY_PRESET[q].share>0)}
+ assert.ok(UNDERSTORY_PRESET.medium.share<UNDERSTORY_PRESET.high.share&&UNDERSTORY_PRESET.high.share<=UNDERSTORY_PRESET.ultra.share);
+ const plants=planUnderstory(rails,[{x:-26,z:-600}]),again=planUnderstory(rails,[{x:-26,z:-600}]);assert.deepEqual(plants.slice(0,40),again.slice(0,40));
+ assert.ok(plants.length>60000&&plants.length<140000,`${plants.length} plants`);
+ const sample=plants.filter((_,i)=>i%11===0),d=sample.map(distance);assert.ok(Math.min(...d)>7.2,'never on the gravel nearer than 7.2 m (the road edge is 6 m)');
+ const near=d.filter(x=>x<16).length/5,far=d.filter(x=>x>=30&&x<45).length/15;assert.ok(near>far*2,'densest near the road');
+ const tiles=new Set(plants.map(p=>p.tile));for(const t of[CARD.fern,CARD.lowFern,CARD.grassLow,CARD.grassMid,CARD.sage,CARD.brush])assert.ok(tiles.has(t),`tile ${t}`);
+ assert.ok(sample.filter(p=>distance(p)<20).every(p=>{const q=projectRoad(RIDGE_ROUTE,p.x,p.z),off=Math.sign((p.x-q.x)*-q.dz+(p.z-q.z)*q.dx)*q.distance;return Math.abs((p.y??0)+.04-ridgeCrossHeight(q.progress,off))<.15}),'standing on the slope');
+ assert.ok(plants.filter(p=>distance(p)<SOLID_CLEAR&&p.height>1.3).length===0,'no tall brush within 14 m');
+ const ring=plants.filter(p=>Math.hypot(p.x+26,p.z+600)<2.6);assert.ok(ring.length>=4,'ferns and grass round a trunk');
+});
+
+test('pass 6 Ridge litter, stones and outcrops: lie on the slope; nothing solid-looking within 14 m of the centre line',()=>{
+ const litter=planLitter(),stones=planStones(),rocks=planOutcrops([]);
+ assert.ok(litter.length>5000&&litter.every(p=>p.normal[1]>.75&&(p.tile===CARD.twigs||p.tile===CARD.branch)));
+ assert.ok(litter.filter(p=>p.tile===CARD.branch).every(p=>distance(p)>11.5),'branches past 12 m');
+ const near=stones.filter(p=>distance(p)<SOLID_CLEAR);assert.ok(near.length>1000&&near.every(p=>p.width<=.15&&p.height<=.15),'pebbles under 15 cm on the gravel: driven over');
+ assert.ok(stones.filter(p=>distance(p)>=SOLID_CLEAR).every(p=>p.width<=.56));
+ assert.ok(rocks.length>40&&rocks.every(r=>distance(r)>=16-.01),'boulders 16 m and more out');
+ assert.equal(OUTCROP_PRESET.low.share,1);
+ const s=stoneGeometry();s.computeBoundingBox();assert.ok(s.boundingBox!.min.y>-.05&&s.getAttribute('position').count/3===80);const f=flatCard();assert.equal(f.getAttribute('normal').getY(0),1);
+ const source=readFileSync('src/ridge/dressing.ts','utf8');assert.ok(source.includes('casters:GroundCaster[]=outcrops.map'),'boulders bake contact shade');
 });
 
