@@ -31,12 +31,13 @@ export const GRASS_TILES:{blades:number;height:[number,number];spread:number;lea
  {blades:56,height:[.25,.55],spread:.36,lean:.38,width:.014,base:[56,62,28],tip:[112,112,58],dry:.4},
  {blades:65,height:[.55,.95],spread:.24,lean:.3,width:.012,base:[70,40,40],tip:[150,96,82],dry:0,heads:'plume'},
 ];
-/** Draws the plant atlas: 4 x 2 grass tiles, then a row of leafy shrubs (each tile 256 px, base at the bottom). */
+/** Draws the plant atlas: 4 x 2 grass tiles, then a row of leafy shrubs (each tile 256 px, base at the bottom). Blades
+ *  fan out of a narrow root, outer blades shorter and leaning further (pass 6: wide upright bases read as dark blocks). */
 export function drawGrassAtlas(c:CanvasRenderingContext2D,size=256){
  c.clearRect(0,0,size*4,size*ATLAS_ROWS);
  GRASS_TILES.forEach((tile,t)=>{const ox=(t%4)*size,oy=Math.floor(t/4)*size,r=seeded(7919*(t+1));
   for(let i=0;i<tile.blades;i++){
-   const h=(tile.height[0]+(tile.height[1]-tile.height[0])*r())*size*.96,bx=ox+size/2+(r()-.5)*2*tile.spread*size*.6,lean=(r()-.5)*2*tile.lean*size,w=tile.width*size*(.7+.6*r()),dry=r()<tile.dry;
+   const u=r()-.5,h=(tile.height[0]+(tile.height[1]-tile.height[0])*Math.pow(r(),.8))*size*.96*(1-.35*Math.abs(u)),bx=ox+size/2+u*2*tile.spread*size*.22,lean=(u*1.5+(r()-.5)*.7)*(tile.lean+tile.spread*.9)*size,w=tile.width*size*(.7+.6*r()),dry=r()<tile.dry;
    const tip:Rgb=dry?[128,120,66]:tile.tip,mix=r(),col=(k:number)=>Math.round(tile.base[k]+(tip[k]-tile.base[k])*(.55+.45*mix));
    const by=oy+size-2,tx=bx+lean,ty=by-h,cx=bx+lean*.35,cy=by-h*.6,g=c.createLinearGradient(bx,by,tx,ty);g.addColorStop(0,`rgb(${tile.base.join(',')})`);g.addColorStop(1,`rgb(${col(0)},${col(1)},${col(2)})`);
    c.fillStyle=g;c.beginPath();c.moveTo(bx-w,by);c.quadraticCurveTo(cx-w*.6,cy,tx,ty);c.quadraticCurveTo(cx+w*.6,cy,bx+w,by);c.closePath();c.fill();
@@ -83,8 +84,45 @@ function drawLeafyShrub(c:CanvasRenderingContext2D,ox:number,oy:number,size:numb
   for(let k=0;k<5;k++){c.fillStyle=pink;c.beginPath();c.arc(ox+(x+(r()-.5)*.04)*size,oy+(y+(r()-.5)*.04)*size,size*.012,0,Math.PI*2);c.fill()}}
 }
 export function grassAtlas(){
- const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=256*ATLAS_ROWS;const c=canvas.getContext('2d')!;drawGrassAtlas(c);drawShrubTiles(c);
- const t=new THREE.CanvasTexture(canvas);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;t.name='harbor-grass-atlas';return t;
+ const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=256*ATLAS_ROWS;const c=canvas.getContext('2d',{willReadFrequently:true})!;drawGrassAtlas(c);drawShrubTiles(c);
+ const levels=cardAtlasMips(c.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height,4,ATLAS_ROWS);
+ const t=new THREE.DataTexture(levels[0].data,canvas.width,canvas.height,THREE.RGBAFormat);t.mipmaps=levels;t.generateMipmaps=false;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;
+ t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;t.flipY=false;t.name='harbor-grass-atlas';t.needsUpdate=true;return t;
+}
+
+/**
+ * Mip chain for an alpha-tested card atlas (graphics pass 6; grass near the camera read coarse and blocky). The browser's
+ * own mips had two faults for thin blades on a transparent background: colour was averaged with the black of empty
+ * texels, so every blade grew a dark fringe that swallowed the tuft one level down; and averaged alpha fell under the
+ * alpha test, so blades vanished or fused into a solid clump. Here empty texels first take the colour of the nearest
+ * blades (pull-push fill, alpha stays 0), colour is averaged in linear light, and each level's alpha is rescaled per
+ * tile so the share of texels passing the test matches level 0 (alpha-to-coverage then feathers the edge).
+ * Input: RGBA bytes, top row first (canvas order). Output: levels bottom row first, for a texture with flipY false that
+ * keeps the CanvasTexture UV convention (v = 1 at the top).
+ */
+export function cardAtlasMips(rgba:ArrayLike<number>,width:number,height:number,tilesX:number,tilesY:number,cutoff=.5){
+ const toLinear=new Float32Array(256);for(let i=0;i<256;i++){const c=i/255;toLinear[i]=c<=.04045?c/12.92:((c+.055)/1.055)**2.4}
+ const toSrgb=(v:number)=>{const c=v<=.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-.055;return Math.max(0,Math.min(255,Math.round(c*255)))};
+ type Level={w:number;h:number;c:Float32Array;a:Float32Array};
+ let w=width,h=height;const base:Level={w,h,c:new Float32Array(w*h*3),a:new Float32Array(w*h)};
+ for(let i=0;i<w*h;i++){base.a[i]=rgba[i*4+3]/255;for(let k=0;k<3;k++)base.c[i*3+k]=toLinear[rgba[i*4+k]]}
+ const down=(l:Level,premultiply:boolean):Level=>{const W=Math.max(1,l.w>>1),H=Math.max(1,l.h>>1),out:Level={w:W,h:H,c:new Float32Array(W*H*3),a:new Float32Array(W*H)};
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){let a=0;const c=[0,0,0];for(const [dx,dy] of[[0,0],[1,0],[0,1],[1,1]]){const sx=Math.min(l.w-1,x*2+dx),sy=Math.min(l.h-1,y*2+dy),j=sy*l.w+sx,wt=premultiply?l.a[j]:1;a+=l.a[j];for(let k=0;k<3;k++)c[k]+=l.c[j*3+k]*wt}
+   const i=y*W+x,norm=premultiply?a:4;out.a[i]=a/4;for(let k=0;k<3;k++)out.c[i*3+k]=norm>0?c[k]/norm:0}
+  return out};
+ // Pull-push: a coverage-weighted pyramid, then every empty texel takes its parent's colour, coarse to fine.
+ const pyramid=[base];while(pyramid.at(-1)!.w>1||pyramid.at(-1)!.h>1)pyramid.push(down(pyramid.at(-1)!,true));
+ for(let k=pyramid.length-2;k>=0;k--){const l=pyramid[k],p=pyramid[k+1];for(let y=0;y<l.h;y++)for(let x=0;x<l.w;x++){const i=y*l.w+x;if(l.a[i]>.004)continue;const j=Math.min(p.h-1,y>>1)*p.w+Math.min(p.w-1,x>>1);for(let c=0;c<3;c++)l.c[i*3+c]=p.c[j*3+c]}}
+ const coverage=(l:Level,tx:number,ty:number,scale:number)=>{const x0=Math.floor(tx*l.w/tilesX),x1=Math.floor((tx+1)*l.w/tilesX),y0=Math.floor(ty*l.h/tilesY),y1=Math.floor((ty+1)*l.h/tilesY);let n=0,t=0;for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){t++;if(l.a[y*l.w+x]*scale>cutoff)n++}return t?n/t:0};
+ const target:number[]=[];for(let ty=0;ty<tilesY;ty++)for(let tx=0;tx<tilesX;tx++)target.push(coverage(base,tx,ty,1));
+ const levels:Level[]=[base];while(levels.at(-1)!.w>1||levels.at(-1)!.h>1){const l=down(levels.at(-1)!,false);
+  if(l.w/tilesX>=2&&l.h/tilesY>=2)for(let ty=0;ty<tilesY;ty++)for(let tx=0;tx<tilesX;tx++){
+   const want=target[ty*tilesX+tx];let lo=1,hi=8;if(want<=0)continue;for(let it=0;it<14;it++){const mid=(lo+hi)/2;if(coverage(l,tx,ty,mid)<want)lo=mid;else hi=mid}
+   const s=hi,x0=Math.floor(tx*l.w/tilesX),x1=Math.floor((tx+1)*l.w/tilesX),y0=Math.floor(ty*l.h/tilesY),y1=Math.floor((ty+1)*l.h/tilesY);
+   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*l.w+x;l.a[i]=Math.min(1,l.a[i]*s)}}
+  levels.push(l)}
+ return levels.map(l=>{const data=new Uint8Array(l.w*l.h*4);for(let y=0;y<l.h;y++)for(let x=0;x<l.w;x++){const i=y*l.w+x,o=((l.h-1-y)*l.w+x)*4;for(let k=0;k<3;k++)data[o+k]=toSrgb(l.c[i*3+k]);data[o+3]=Math.round(Math.min(1,l.a[i])*255)}
+  return{data,width:l.w,height:l.h}});
 }
 
 /** Top-down ground classes, rasterised from the scene itself. bit 1 = lawn, bit 2 = hard (paving, road, roofs, water). */
