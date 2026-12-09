@@ -1,4 +1,4 @@
-# Graphics passes 4 to 6 pushed (Harbor and Smoky Ridge dressed); Redstone next (2026-12-08)
+# Graphics passes 4 to 6 pushed (Harbor and Smoky Ridge dressed); Redstone paused (2026-12-08)
 
 Read `handoff/GRAPHICS-AUDIT.md`: "Pass 4", "Pass 5", "Pass 5b" and "Pass 6 results", each with a "Lead review".
 Owner's plan: free fixes first (pass 4: shading only, zero new objects), then set dressing route by route.
@@ -9,7 +9,12 @@ Owner's plan: free fixes first (pass 4: shading only, zero new objects), then se
   grasses, brush), leaf litter, shoulder stones and boulder outcrops. High: +5 draw calls, +82,266 triangles; blue hour
   frame mean not lifted.
 Low draws none of the new plants on either route. 602 tests and `tsc --noEmit` pass. All of it is live.
-Next: Redstone set dressing (new butte meshes with ledges and talus, sparse canyon-floor cover).
+PAUSED at the owner's request (usage budget): Redstone set dressing (pass 7) had barely started. Its one file is on
+the branch `wip/redstone-pass7` (`src/rally/layout.ts`, untested, imported by nothing). Plan when resumed: new butte
+meshes with ledges and talus through `scripts/build-rally-scenery.py`, loose rock, sparse canyon-floor cover, far
+mesas with form. Hard line: the `support` and `obstacles` that `loadRallyPresentation` hands to the physics must
+stay byte-identical (pin them in a test first), and records stay within `redstone-rally-v3`. Budget against
+`p4-final3` on High: at most +12 draw calls and +150,000 triangles. Do not resume without the owner's go.
 
 OPEN OWNER DECISION: Harbor's barrier line (`public/assets/harbor/route.json`, 248 boxes) has 38 openings wider than
 2.2 m (largest 3.14 m) on the outsides of curves, so a car can reach the lawn, where nothing collides (kit palms,
