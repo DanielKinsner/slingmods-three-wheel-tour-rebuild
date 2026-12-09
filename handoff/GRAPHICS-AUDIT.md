@@ -600,3 +600,16 @@ Still weak: LOD2 trees (170-260 m on High) are sparse clumps and the imposters b
 close, softened by haze; eucalyptus crowns are open by nature and may read thin; the hedge faces are unchanged; shrubs
 are better but a little uniform; trees cast no shadow (outside the sun map's reach, and baking them would widen the
 bake and soften the barrier contact strips).
+
+**Lead review of pass 5b (same day).** Checked independently at `0ae73c0`: `tsc --noEmit` clean and 595/595 tests on a
+fresh run; the census re-read from `p5b-final`, `p5b-final-ultra`, `p5b-low2` and `p5b-medium` (High at most +6 draws
+and +80,642 triangles over the pass-4 frames, Ultra +144,314, six passes on every frame, Low without plants); nothing
+under simulation, course, career, rally, ridge, game, signature or showroom changed. `p5b-final` was captured before the
+Low-preset fixes were written, so `harbor-after-rain` was captured again at the committed code (`review-p5b`, clean
+tree): draw calls, triangles, frame mean, contrast and entropy all match `p5b-final` exactly. The barrier-gap finding is
+confirmed by a separate measurement of `route.json`: 248 barrier boxes, 9.33 m long, median gap 0.60 m, 38 gaps over
+2.2 m (33 on one side, 5 on the other), largest 3.14 m. Those openings predate passes 4 and 5. Honest size at full
+frame: the groves now read as trees and the palm clusters give the roadside scale (clear); grass and shrubs belong to
+the lawn in every look (clear against pass 5). Still weak: grass cards within about 10 m of the camera look coarse, and
+the far imposters are flat where haze does not cover them. Still owed: the owner's decision on the barrier gaps, and
+the quiet-PC speed A/B.
