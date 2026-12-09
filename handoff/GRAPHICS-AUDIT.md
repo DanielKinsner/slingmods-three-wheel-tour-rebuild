@@ -613,3 +613,100 @@ frame: the groves now read as trees and the palm clusters give the roadside scal
 the lawn in every look (clear against pass 5). Still weak: grass cards within about 10 m of the camera look coarse, and
 the far imposters are flat where haze does not cover them. Still owed: the owner's decision on the barrier gaps, and
 the quiet-PC speed A/B.
+
+## Pass 6 results — Smoky Ridge set dressing (2026-12-08, local, not pushed)
+
+Scope from the lead: Ridge should read as a wooded mountain road at road height, not a road across bare dirt; plus one
+carry-over, coarse Harbor grass within about 10 m of the camera. Evidence in `graphics-pass6-evidence/`: before
+(`p4-final3`; `p5b-final` for the Harbor grass) on the left, after (`p6-final`) on the right, all four Ridge frames,
+five crops, the four presets on Ridge day, and the Harbor grass atlas mips.
+
+What changed (one commit each):
+
+1. **Harbor grass up close** (`822c559`). Tested the three suspects. Tile resolution: not it (a near tuft is minified
+   3-5x, never magnified). Mips and alpha coverage: part of it; the browser's mips averaged blade colour with the black
+   of empty texels (a dark fringe that swallowed each tuft one level down) and averaged alpha fell under the alpha test,
+   so thin blades vanished or fused. The atlas now builds its own chain (`cardAtlasMips`): empty texels take the nearest
+   blade colour, colour averages in linear light, and each level's alpha is rescaled per tile to keep level 0's share of
+   texels passing the test. Tile shape: the larger part; each tuft grew from a wide, dense, upright base, so two crossed
+   cards read as a dark rectangle. Blades now fan out of a narrow root. Same draws, triangles and memory.
+   [crop](graphics-pass6-evidence/crop-harbor-near-grass.jpg), [mips](graphics-pass6-evidence/harbor-grass-atlas-mips.jpg)
+2. **Understory, litter, stones, outcrops** (`466285a`, `src/ridge/dressing.ts`). The Harbor plant system with the
+   existing P11 ground-cover cards: grass growing into the gravel, a dense fringe where the gravel meets the floor and at
+   the rail feet, then ferns, grasses, sage, brush and a few wildflowers in drifts out to 58 m (the physical bank ends at
+   60 m), thickest near the road and in rings round trunks; tall brush in place of saplings. Leaf litter and twigs lie
+   tilted to the slope; pebbles under 15 cm on the gravel; stones from 14 m. Boulder outcrops (the shipped P11 rock-0)
+   on uphill banks 16-30 m out, sunk into the slope, with baked contact shade. Low: none of the plants or stones
+   (boulders stay, shorter range); Medium a share at the forest's own cover range; Ultra all, to 110 m. +4 draws.
+   [bank](graphics-pass6-evidence/crop-bank.jpg), [open stretch](graphics-pass6-evidence/crop-open-stretch.jpg)
+3. **Guardrails** (`6c37cdf`, `src/ridge/guardrails.ts`). All 707 rail colliders are the same 0.26 x 0.28 x 6.5 m box,
+   so the visual is authored in that box's unit space and keeps the colliders' own instance matrices: a W-beam on the
+   road face, its last 0.5 m set 6 mm toward the road so the overlap laps like a splice (no z-fighting), with a post and
+   blockout at each joint. Where a box's road face pointed away, its matrix turns half round its own vertical axis; the
+   box is symmetric, so it fills the same volume (tested for all 707). Everything but the post below the beam stays
+   inside the boxes. End pieces at the eight run ends fold the beam back in a half round inside the last box (+1 draw):
+   a flared terminal would stand 0.6 m past the box, 4.4 m beside the road, with no collider. 54 triangles a rail (was 12).
+   [crop](graphics-pass6-evidence/crop-rail-shoulder.jpg)
+4. **Delineators** (`b628cc8`, `src/ridge/delineators.ts`). The dark posts (every 12 m, at rail joints) become white
+   delineators: same stations and draw, standing 16 cm above the beam, a white retroreflector facing approaching cars,
+   a red one behind. The reflectors glow only at night, only in a cone round the camera's view, facing it, falling off
+   with distance (about 2.6 straight ahead at 10 m).
+5. **Cut banks:** boulders only (item 2). Rock faces would need new meshes; not built.
+
+Renderer census, High against `p4-final3`; Ultra against `p6-base-ultra` (the pass-4 Ridge source captured at Ultra for
+this pass, since no Ultra Ridge baseline existed):
+
+| Slot, frame (preset) | Draw calls before / after (delta) | Triangles before / after (delta) | Frame mean before / after |
+|---|---|---|---|
+| ridge-day 900 (High) | 316 / 321 (+5) | 1,939,113 / 1,998,369 (+59,256) | 87.64 / 86.43 |
+| ridge-day 1800 (High) | 301 / 306 (+5) | 2,137,138 / 2,219,404 (+82,266) | 85.63 / 84.69 |
+| ridge-night 900 (High) | 316 / 321 (+5) | 1,939,239 / 1,998,495 (+59,256) | 35.23 / 35.11 |
+| ridge-night 1800 (High) | 301 / 306 (+5) | 2,137,264 / 2,219,530 (+82,266) | 35.60 / 35.47 |
+| ridge-day 900 (Ultra) | 316 / 321 (+5) | 2,358,139 / 2,428,405 (+70,266) | 87.55 / 86.11 |
+| ridge-day 1800 (Ultra) | 301 / 306 (+5) | 2,630,508 / 2,737,334 (+106,826) | 85.20 / 84.28 |
+| ridge-night 900 (Ultra) | 316 / 321 (+5) | 2,358,265 / 2,428,531 (+70,266) | 35.20 / 35.04 |
+| ridge-night 1800 (Ultra) | 301 / 306 (+5) | 2,630,634 / 2,737,460 (+106,826) | 35.32 / 35.24 |
+
+Against the budget: **High** +5 draws (of +12) and +82,266 triangles (of +150,000); **Ultra** +5 (of +16) and
++106,826 (of +250,000). Six render passes on every frame. Blue hour: the frame mean does not rise (it drops 0.08-0.16,
+the new plants being darker than the dirt they cover). Of the added triangles about 30,000 are the rails (707 x 42) and
+6,000 the delineators; the rest plants, litter, stones and boulders. Lower presets on Ridge day: Medium 320 / 305 draws
+and 1,573,445 / 1,750,534 triangles; Low 308 / 303 and 1,320,279 / 1,464,544, with rails, delineators and boulders but no
+plants or stones ([sheet](graphics-pass6-evidence/presets-low-medium-high-ultra.jpg)). Harbor after rain: draws and
+triangles identical to `p5b-final`.
+
+New GPU texture memory: none measured. Ridge's texture count is 125 on High before and after: the cards and rock
+textures are the forest's, shared through the KTX2 cache; rails and delineators are untextured. New instance buffers:
+about 114,000 instances (understory 96,945, litter 12,708, stones 4,456, boulders 119), about 8 MB of vertex buffer.
+No new files; no demo build needed. Plants carry a ground height and may tilt to a normal, `plantMaterial` takes other
+atlases, and planting samples the road by binary search (`sampleRoad` walks the centre line on every call; ~1.5 s of
+planting became ~0.12 s), pinned to `sampleRoad` and `ridgeCrossHeight` by a test.
+
+**What a car can reach, measured from the route colliders and support meshes (not driven).** Rail runs: left 450-1788
+and 1890-3138, right 1404-1788 and 1890-3138. Inside a run the widest opening between consecutive boxes is 1.15 m (left,
+station 1938) and 1.07 m (right, 2844): no car fits. Open stretches: left 0-450, the 1788-1890 overlook and after 3138;
+right 0-1404, 1788-1890 and after 3138. The bank is physical support out to 60 m on both sides all the way round, so from
+any open stretch a car can drive the verge behind every run. Everything on the verge is reachable and nothing there
+collides: the forest trees (15 m and out) and its rocks (13-20 m), as before, and now the pass-6 plants, litter, stones
+and boulders. Within 14 m of the centre line pass 6 adds only soft plants, pebbles under 15 cm, and rail, end-piece and
+delineator geometry inside the rail boxes (posts below the beam, like the old dark posts). Whether a car can climb the
+steeper banks to the boulders was not tested.
+
+Tests: `tests/graphics-pass6.test.ts` (7); full suite 602/602 and `tsc --noEmit` clean at `b628cc8`; each commit's
+staged state passed tsc and its targeted tests. Shaders compiled on CPU-only SwiftShader first (one run hung and was
+killed at its hard timeout; the rerun passed). Captures: `p6-a`, `p6-b`, `p6-c` (iterations; `p6-c` caught an edit
+mid-run and was discarded), `p6-final`, `p6-final-ultra`, `p6-base-ultra`, `p6-low`, `p6-medium`; all complete, the only
+error is the first slot's favicon.
+
+Not verified: reflector glow in a frame (in the night captures no delineator sits near the beam axis close enough to
+show it; the shader is unit-tested only); wind sway and range fade in motion; frame time. **Performance: census only;
+the quiet-PC A/B is owed.**
+
+Still weak: the scenic land past 60 m is still bare orange on uphill views; the dry grass reads as golden haystacks up
+close and the ferns are very dark beside it (P11 artwork); litter cards barely show from road height; tall brush stands
+in for saplings; boulders but no rock faces.
+
+Ideas for Redstone: the plant system with the P11 dry-grass, sage and brush tiles, sparse, on the canyon floor and the
+berm; P11 rocks 2-5 (new geometry-only derivatives) as talus at butte feet and pebbles on the graded edge, solid ones
+kept off the stage; marker posts with the delineator reflectors at the bends; new butte meshes with ledges (the open
+pass-4 item).
