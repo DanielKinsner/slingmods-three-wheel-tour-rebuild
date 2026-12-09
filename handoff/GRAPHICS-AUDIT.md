@@ -418,7 +418,8 @@ What changed (one commit each):
 7. **Gymkhana Lot fix** (`fa7b94f`). Found while checking drivable areas: up to three Express shrub groups could stand
    on the walled Gymkhana Lot pad (`?gymkhana=1`), solid-looking with no collider. Express planting now skips the lot
    and 3 m round its walls (tested for all four plant kinds). Harbor's barrier line has no gap wider than 0.6 m along the
-   whole 1,231 m on either side (checked against the route colliders), so its planted lawn is out of reach.
+   whole 1,231 m on either side (checked against the route colliders), so its planted lawn is out of reach. **Wrong, see
+   "Pass 5b results": the check was too coarse; the line has 38 gaps over 2.2 m on curve outsides.**
 
 Renderer census (main scene, max over the census window). Before = pass 4 as above; after = `p5-final`
 (`83bb824`) and `p5-final-ultra`:
@@ -493,3 +494,109 @@ part. The nearest grove trees are far-distance imposters shown large, so by day 
 shrub domes read as dark balls; the grass is sparse and paler than the lawn. Only about 15% of the triangle budget is
 used, so the next step is a vegetation refinement inside the same budget. Still owed: Low and Medium seen in a capture,
 and the quiet-PC speed A/B.
+
+## Pass 5b results — Harbor vegetation (2026-12-08, local, not pushed)
+
+Scope from the lead's pass-5 review: the vegetation was the weak part (blocky near grove trees, shrubs as dark balls,
+sparse pale grass, no palm clusters) plus the Express clerestory collision; same budget, measured from the pass-4
+baselines. Evidence in `graphics-pass5-evidence/`, files prefixed `p5b-`: before (`p5-final`) on the left, after
+(`p5b-final`) on the right, all 12 frames, six crops, and one sheet of the four presets on Harbor after rain.
+
+What changed (one commit each):
+
+1. **Capture tool** (`d9020ff`). A console load error now names its path. The one 404 every run logged on its first
+   slot (Express dusk in the default set, since pass 4 at least) is `/favicon.ico`, the browser's own request: not a game
+   asset.
+2. **Warehouse clerestory** (`fc384e6`). The pass-5 glazing band sat over the kit's own row of high windows and merged
+   them into one long blue strip on Express. Removed (24 triangles a warehouse); doors, fascia, downpipes and louvre stay.
+   [crop](graphics-pass5-evidence/p5b-crop-express-warehouse.jpg)
+3. **Grass and shrubs** (`88554f2`). The pale, yellow-grey look was mostly sky sheen: at the driver's grazing angle the
+   cards kept all their sky reflection and sun glint, which the turf shader cuts. Plants now cut them the same way;
+   blade colours follow the lawn's own hue with fewer dry blades. The fringe at the barrier feet and paving edges is
+   denser (up to 8 tufts a square metre, was 5) and about 40% taller; low, wide tufts break up the open lawn (a third of
+   the square metres near the road, a tenth far out) and the planted band widens to 50 m. Shrubs: new leafy tiles
+   (sprays of pointed leaves in a lobed, gappy outline, darker low and inside, in clusters of light and shade) on cards
+   whose normals round off from the middle, so they shade as volumes. Same draws.
+   [crop](graphics-pass5-evidence/p5b-crop-grass-shrubs.jpg)
+4. **Grove trees** (`bb2553a`, `harbor-trees.ts`). The way the Ridge forest switches LODs: on High the P11 eucalyptus
+   LOD1 mesh (3,000 triangles) within 170 m of the camera, LOD2 (600) to 260 m, the imposter beyond (Ultra 220 / 320 m;
+   Medium LOD2 to 150 m; Low none). Bark and leaves share one draw per LOD (+2 draws; the bark is shaded procedurally, so
+   no bark texture). Mesh trees are culled to the view frustum on the CPU and the buffers rebuild only after the camera
+   moves 1.5 m or turns about 2 degrees. Two findings on the way: from road height the driver sees leaf undersides, and
+   three's two-sided normal flip turned those to face the ground, so near crowns went near-black (leaves now keep their
+   authored normal on both faces); and the imposter's baked colour is olive and it is lit flat from above, which is why
+   it read pale and yellow (darkened and moved to green, measured against the meshes and the palms by day). Tried and
+   dropped: LOD1 straight to the imposter at 150 m (the imposter still read as a lobed cut-out against a low sun at
+   150-230 m), and the imposter normal atlas (its normals point almost straight up, so it would add no volume).
+   [day](graphics-pass5-evidence/p5b-crop-trees-day.jpg), [golden hour](graphics-pass5-evidence/p5b-crop-trees-golden.jpg),
+   [far bank](graphics-pass5-evidence/p5b-crop-far-bank.jpg)
+5. **Palm clusters and Low** (`5d0d7fc`). About two in three of Harbor's 49 near-road palms (12-45 m out) get one or two
+   companions 2.6-3.8 m away at 72-95% of their size. The hook is small and in the set dressing: companions are appended
+   to the parent cell's existing palm instances (every LOD and piece, no new draw), before the grass rings and the baked
+   shade read the palm positions. On lawn only, never nearer the road than the parent, never within 12.3 m of the centre
+   line, at least 2.2 m from any palm (tested). The load-time preset now reaches the set dressing: Low plants no
+   companions (a later switch to Low hides them by count) and no longer bakes shade for the hedges and shrubs it does not
+   draw (a pass-5 bug). Express palms are placed by Express's own presentation and were left alone.
+
+Renderer census (main scene, max over the census window). Before = pass 4 (`p4-final3`, `review-p4`, `p5-base-night`,
+`p5-base-ultra`); after = `p5b-final` and `p5b-final-ultra`, captured on the final code except the Low-only changes of
+`5d0d7fc` (they do not touch High or Ultra):
+
+| Slot, frame (preset) | Draw calls before / after (delta) | Triangles before / after (delta) | Pass 5 delta |
+|---|---|---|---|
+| express-dusk-rain 900 (High) | 497 / 503 (+6) | 1,185,441 / 1,239,329 (+53,888) | +18,528 |
+| express-dusk-rain 1800 (High) | 354 / 359 (+5) | 1,214,940 / 1,252,130 (+37,190) | +17,262 |
+| harbor-after-rain 900 (High) | 336 / 338 (+2) | 2,950,369 / 3,009,081 (+58,712) | +23,232 |
+| harbor-after-rain 1800 (High) | 473 / 475 (+2) | 2,997,973 / 3,078,615 (+80,642) | +18,284 |
+| harbor-day 900 (High) | 332 / 334 (+2) | 2,937,693 / 2,996,405 (+58,712) | +23,232 |
+| harbor-day 1800 (High) | 470 / 472 (+2) | 2,986,665 / 3,067,307 (+80,642) | +18,284 |
+| harbor-golden-hour 900 (High) | 335 / 337 (+2) | 2,950,049 / 3,008,761 (+58,712) | +23,232 |
+| harbor-golden-hour 1800 (High) | 488 / 490 (+2) | 3,155,918 / 3,236,560 (+80,642) | +18,284 |
+| express-day 900 (High) | 495 / 501 (+6) | 1,184,993 / 1,238,881 (+53,888) | +18,528 |
+| express-day 1800 (High) | 336 / 341 (+5) | 1,056,227 / 1,093,417 (+37,190) | +17,262 |
+| harbor-night 900 (High) | 345 / 347 (+2) | 2,972,537 / 3,029,457 (+56,920) | +23,232 |
+| harbor-night 1800 (High) | 444 / 446 (+2) | 2,966,717 / 3,047,359 (+80,642) | +18,284 |
+| express-dusk-rain 900 (Ultra) | 497 / 503 (+6) | 1,185,441 / 1,272,323 (+86,882) | +25,534 |
+| express-dusk-rain 1800 (Ultra) | 354 / 359 (+5) | 1,214,940 / 1,292,322 (+77,382) | +30,876 |
+| harbor-after-rain 900 (Ultra) | 336 / 338 (+2) | 2,950,369 / 3,062,681 (+112,312) | +37,532 |
+| harbor-after-rain 1800 (Ultra) | 473 / 475 (+2) | 2,997,973 / 3,142,287 (+144,314) | +33,210 |
+
+Against the budget: **High** worst +6 draws (of +12) and +80,642 triangles (of +150,000); **Ultra** +6 draws (of +16)
+and +144,314 triangles (of +250,000). Render passes unchanged (6) on every frame. Lower presets, Harbor after rain:
+Medium 336 / 474 draws and 2,981,523 / 3,026,753 triangles; Low (`p5b-low2`, after the Low fix) 341 / 469 and
+2,941,076 / 2,968,373, with no grass, hedges, shrubs, trees or palm companions in the frame
+([sheet](graphics-pass5-evidence/p5b-presets-low-medium-high-ultra.jpg)).
+
+New GPU texture memory over pass 4, High/Ultra, with compressed textures: ground-light bake 22.4 MB, plant atlas 4.2 MB,
+barrier stencils 0.7 MB, eucalyptus imposter 2.8 MB, eucalyptus leaves (2048 px) 5.6 MB: **about 36 MB of the 48 MB**.
+On a GPU with no compressed format at all the two KTX2 files would take 11.2 and 22.4 MB (61 MB in all). New runtime
+files: `runtime-scenery/ridge-trees/eucalyptus-lod1.glb` (261,092 bytes) and `-lod2.glb` (54,664), geometry-only
+derivatives from `scripts/build-runtime-scenery.mjs`, and `p11/ridge-trees/eucalyptus-leaves-baseColor.half.ktx2`
+(763,962), the 4096 px original with its top mip dropped by `scripts/game-feel/ktx2-half.py`'s `half()` (lower mips
+bit-identical; the original stays unshipped). All three are allowlisted, preloaded for Harbor and Express, and in the
+demo build's manifest; about 1.1 MB more download.
+
+**Correction to pass 5: Harbor's lawn is probably reachable.** The pass-5 check sampled the barrier line too coarsely.
+Measured end to end between collision boxes, the line has 38 gaps over 2.2 m (up to 3.1 m) on the outsides of curves,
+where the 9.93 m spacing opens out, and the physics ground spans 620 by 720 m. A car that runs wide can probably drive
+through onto the lawn, where nothing planted collides: the kit palms (since before pass 5), and the pass-5 hedges,
+shrubs and groves and the pass-5b palm companions. Not fixed: colliders are outside this pass. Options for the lead:
+(A) fill the gaps with collision boxes (a physics and course change); (B) keep solid-looking plants off the lawn near
+the gaps (cosmetic only: once through, the whole lawn is open); (C) accept. Express's rails and the Gymkhana Lot are
+unaffected.
+
+Tests: `tests/graphics-pass5.test.ts` now has 15 (five new for 5b; the all-lawn plant-count bound raised deliberately
+to 90,000); `tests/runtime-scenery.test.ts` counts 31 derivatives (was 29). Full suite 595/595 and `tsc --noEmit` clean
+at `5d0d7fc`; each commit's staged state passed tsc and its targeted tests. Shaders compiled on CPU-only SwiftShader
+first. Captures: `p5b-a`, `p5b-b`, `p5b-c`,
+`p5b-d` (iterations), `p5b-final`, `p5b-final-ultra`, `p5b-low`, `p5b-medium`, `p5b-low2`; all complete; the only error
+in any of them is the first slot's favicon.
+
+Not verified: LOD switches and tree sway in motion (stills only: hard switches like the Ridge forest, popping not
+seen); a mid-session switch to or from Low; Medium beyond one slot; frame time. **Performance: census only; the
+quiet-PC A/B (High and Ultra, Harbor and Express) is owed.**
+
+Still weak: LOD2 trees (170-260 m on High) are sparse clumps and the imposters beyond still read as flat cut-outs up
+close, softened by haze; eucalyptus crowns are open by nature and may read thin; the hedge faces are unchanged; shrubs
+are better but a little uniform; trees cast no shadow (outside the sun map's reach, and baking them would widen the
+bake and soften the barrier contact strips).
