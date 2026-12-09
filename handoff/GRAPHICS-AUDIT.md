@@ -710,3 +710,15 @@ Ideas for Redstone: the plant system with the P11 dry-grass, sage and brush tile
 berm; P11 rocks 2-5 (new geometry-only derivatives) as talus at butte feet and pebbles on the graded edge, solid ones
 kept off the stage; marker posts with the delineator reflectors at the bends; new butte meshes with ledges (the open
 pass-4 item).
+
+**Lead review of pass 6 (same day).** Checked independently at `da8409e`: `tsc --noEmit` clean and 602/602 tests on a
+fresh run; the census re-read from `p6-final`, `p6-final-ultra`, `p6-low` and `p6-medium` (High +5 draws and at most
++82,266 triangles over `p4-final3`; Ultra at most +106,826 over `p6-base-ultra`; six passes on every frame; blue hour
+frame mean 35.60 to 35.47 and 35.23 to 35.11); nothing under simulation, course, career, rally, game, signature or
+showroom changed, and neither route file changed. `p6-final` was captured before the work was committed, so `ridge-day`
+was captured again at the committed code (`review-p6`, clean tree): draw calls, triangles, frame mean, contrast and
+entropy all match exactly. The two one-line edits in shared files are a material-kind mapping for the new rail end
+pieces and passing the preset through. Honest size at full frame: clear on the guardrails (a real W-beam where grey
+boxes stood) and on the forest floor near the road; modest on stones and boulders; slight on leaf litter. Still weak:
+the land beyond 60 m is bare on uphill views and the dry grass reads a little like haystacks up close. Still owed: the
+owner's decision on the Harbor barrier gaps, and the quiet-PC speed A/B.

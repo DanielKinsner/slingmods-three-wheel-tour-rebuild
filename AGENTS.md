@@ -1,28 +1,32 @@
-# Graphics passes 4, 5 and 5b pushed; owner decision open on Harbor barrier gaps (2026-12-08)
+# Graphics passes 4 to 6 pushed (Harbor and Smoky Ridge dressed); Redstone next (2026-12-08)
 
-Read `handoff/GRAPHICS-AUDIT.md`: "Pass 4 results", "Pass 5 results" and "Pass 5b results", each with a "Lead review".
-Owner's plan: free fixes first (pass 4: shading only, zero new objects), then set dressing route by route. The Harbor
-district (Harbor and Express) is dressed: jersey-profile barriers with stencils, grass that matches the lawn, leafy
-shrubs, hedge runs, palm clusters, eucalyptus groves (real meshes near the road, imposters far), warehouse doors, fascia
-and downpipes, and baked ground shade. Cost against the pass-4 frames on High: at most +6 draw calls and +80,642
-triangles (Ultra +144,314); Low draws none of the new plants. 595 tests and `tsc --noEmit` pass. All of it is live.
+Read `handoff/GRAPHICS-AUDIT.md`: "Pass 4", "Pass 5", "Pass 5b" and "Pass 6 results", each with a "Lead review".
+Owner's plan: free fixes first (pass 4: shading only, zero new objects), then set dressing route by route.
+- Harbor district (Harbor and Express, passes 5 and 5b): jersey-profile barriers with stencils, lawn-matched grass,
+  leafy shrubs, hedge runs, palm clusters, eucalyptus groves (real meshes near, imposters far), warehouse doors, fascia
+  and downpipes, baked ground shade. High: at most +6 draw calls and +80,642 triangles over the pass-4 frames.
+- Smoky Ridge (pass 6): W-beam guardrails with posts in the rails' own draw, reflector delineators, understory (ferns,
+  grasses, brush), leaf litter, shoulder stones and boulder outcrops. High: +5 draw calls, +82,266 triangles; blue hour
+  frame mean not lifted.
+Low draws none of the new plants on either route. 602 tests and `tsc --noEmit` pass. All of it is live.
+Next: Redstone set dressing (new butte meshes with ledges and talus, sparse canyon-floor cover).
 
 OPEN OWNER DECISION: Harbor's barrier line (`public/assets/harbor/route.json`, 248 boxes) has 38 openings wider than
 2.2 m (largest 3.14 m) on the outsides of curves, so a car can reach the lawn, where nothing collides (kit palms,
 hedges, shrubs, trees). The openings predate this work. Closing them is a course and physics change: do not do it
-without the owner's go. Next after that: Smoky Ridge and Redstone set dressing; near-camera grass cards still look
-coarse on Harbor.
+without the owner's go. Smoky Ridge's verge has always been drivable for 60 m and its trees never collided; pass 6
+keeps solid-looking additions at least 14 m from the centre line.
 
 Owner rules from this session: push `main` once tests and tsc pass, without waiting for his sign-off ("nobody plays the
 live game"); he plays on Ultra; he edits video on this PC, so while he edits run the game sparingly
 (`scripts/graphics/capture-looks.mjs` only, no live game tab, nothing under `scripts/perf/`) and run heavy CPU steps at
 below-normal priority.
 
-Still owed: the quiet-PC speed A/B for passes 4, 5 and 5b on High and Ultra. The first attempt was cut short by a
-Windows Update restart and disturbed by another session's Rust build, so it produced no usable numbers. On the PC where
-it was prepared, builds sit in the worktrees `../tour-ab-base` (`1aa9dd3`) and `../tour-ab-head` (`490240e`, pass 4
-only: rebuild head for the later passes); the runner is the local `.tools/graphics/perf-ab-20261208.sh`. Each worktree
-holds `node_modules` and `public` as junctions to this checkout: remove those two junctions with `cmd /c rmdir` BEFORE
+Still owed: the quiet-PC speed A/B for passes 4 to 6 on High and Ultra. The first attempt was cut short by a Windows
+Update restart and disturbed by another session's Rust build, so it produced no usable numbers. On the PC where it was
+prepared, builds sit in the worktrees `../tour-ab-base` (`1aa9dd3`) and `../tour-ab-head` (`490240e`, pass 4 only:
+rebuild head for the later passes); the runner is the local `.tools/graphics/perf-ab-20261208.sh`. Each worktree holds
+`node_modules` and `public` as junctions to this checkout: remove those two junctions with `cmd /c rmdir` BEFORE
 `git worktree remove`, or the removal can delete the real folders.
 
 ---
