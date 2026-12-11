@@ -19,6 +19,33 @@ export function rallyBasinGeometry(){
  for(let i=0;i<bp.count;i++){const x=bp.getX(i)+240,z=bp.getZ(i)-120;bp.setXYZ(i,x,rallyScenicHeight(x,z),z);bu.setXY(i,x/7,z/7);}basinGeo.computeVertexNormals();
  return basinGeo;
 }
+/**
+ * Visual height variation for the roadside sandstone (graphics passes 3 and 7): pass 3 also varied width, depth and lean,
+ * but pass 7's buttes stand on their collision box up to car height, so only the height (1 to 1.22) varies now. The
+ * colliders keep scale and stretch; the far mesas (stretched) keep their own forms.
+ */
+export function shapeRallyRocks(placements:Record<string,RallyPlacement[]>){
+ const hash=(i:number,k:number)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v)};
+ for(const kind of ['redstone-0','redstone-1','redstone-2'])placements[kind].forEach((p,i)=>{if(p.stretch)return;const n=i+kind.length*97+Number(kind.slice(-1))*1013;p.shape=[1,1+hash(n,2)*.22,1];delete p.tilt});
+ return placements;
+}
+const UP=new THREE.Vector3(0,1,0),turn=new THREE.Quaternion(),at=new THREE.Vector3(),size=new THREE.Vector3();
+/** The instance transform a kit placement is drawn with. */
+export function kitMatrix(p:RallyPlacement,out=new THREE.Matrix4()){const sh=p.shape,w=p.stretch??1;
+ return out.compose(at.set(p.x,p.y,p.z),turn.setFromAxisAngle(UP,p.yaw),size.set(p.scale*w*(sh?sh[0]:1),p.scale*(sh?sh[1]:1),p.scale*w*(sh?sh[2]:1)))}
+/**
+ * Height of the triangulated basin itself at a point (graphics pass 7): what the car drives on and what is drawn, which
+ * between its 9 m grid points can differ from rallyScenicHeight by metres where the nearest stretch of road changes.
+ * NaN outside the basin.
+ */
+export function rallyBasinSampler(basin:THREE.BufferGeometry){
+ const {widthSegments:gx,heightSegments:gz}=(basin as THREE.PlaneGeometry).parameters,p=basin.getAttribute('position'),row=gx+1;
+ const x0=p.getX(0),dx=(p.getX(gx)-x0)/gx,z0=p.getZ(0),dz=(p.getZ(gz*row)-z0)/gz;
+ return(x:number,z:number)=>{const fx=(x-x0)/dx,fz=(z-z0)/dz,ix=Math.floor(fx),iz=Math.floor(fz);if(ix<0||iz<0||ix>=gx||iz>=gz)return NaN;
+  // PlaneGeometry splits each cell along (ix, iz+1)-(ix+1, iz).
+  const u=fx-ix,v=fz-iz,a=p.getY(iz*row+ix),b=p.getY((iz+1)*row+ix),c=p.getY((iz+1)*row+ix+1),d=p.getY(iz*row+ix+1);
+  return u+v<=1?a+(d-a)*u+(b-a)*v:c+(b-c)*(1-u)+(d-c)*(1-v)};
+}
 /** Every kit placement, deterministic (one seeded sequence, consumed in this exact order). */
 export function rallyPlacements(){
  const random=seeded(),scenicHeight=rallyScenicHeight;

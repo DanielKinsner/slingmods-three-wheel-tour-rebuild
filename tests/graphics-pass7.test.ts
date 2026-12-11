@@ -2,8 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {rallyBasinGeometry,rallyPlacements,rallyKitObstacles,rallyScenicHeight} from '../src/rally/layout';
+import * as THREE from 'three';
+import {rallyBasinGeometry,rallyBasinSampler,rallyPlacements,rallyKitObstacles,rallyScenicHeight,shapeRallyRocks,kitMatrix,type RallyPlacement} from '../src/rally/layout';
 import {planRallyVegetation} from '../src/rally/vegetation';
+import {RALLY_KIT,RALLY_MESAS,rallyAssetURLs} from '../src/rally/assets';
+import {conformMesa,MESA_FOOT,MESA_LEVEL} from '../src/rally/mesas';
+import {sandstone} from '../src/rally/presentation';
+import {readGlbMesh,rockFit} from './fixtures/rock-fit';
 
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
 /**
@@ -33,3 +38,45 @@ test('pass 7 physics: Redstone support and obstacles are byte-identical to 5470e
  assert.ok(rally.includes("const support={vertices:Array.from(basinGeo.getAttribute('position').array),indices:Array.from(basinGeo.index!.array)};")&&rally.includes('basinGeo=rallyBasinGeometry()'));
  const vegetation=readFileSync('src/rally/vegetation.ts','utf8');assert.ok(vegetation.includes('const {trees,cover,obstacles}=planRallyVegetation(ground)'));
 });
+
+const buttes=()=>{const all=shapeRallyRocks(rallyPlacements());return [0,1,2].flatMap(v=>all['redstone-'+v].map((p,i)=>({p,v,i})))};
+const glbTriangles=(file:string)=>{const m=readGlbMesh(file);return m.indices.length/3};
+
+test('pass 7 buttes: where a car can touch one, the drawn rock stands within 0.3 m of its collision box (both ways)',()=>{
+ // End to end: the exported meshes, drawn with the presentation's own transforms (kitMatrix; the far mesas baked onto
+ // the basin by conformMesa), cut 0.2 to 1.4 m above the physical ground (the support meshes the race hands the physics).
+ const basin=rallyBasinSampler(rallyBasinGeometry()),meshes=[0,1,2].map(v=>readGlbMesh(`public/assets/rally/redstone-${v}.glb`)),mesas=[0,1,2].map(v=>readGlbMesh('public'+RALLY_MESAS,'mesa_'+v));
+ const worst={out:0,wall:0},count={butte:0,mesa:0};
+ for(const {p,v,i} of buttes()){
+  const fit=p.stretch?rockFit({positions:conformMesa(mesas[v].positions,p,basin),indices:mesas[v].indices},new THREE.Matrix4(),p,36):rockFit(meshes[v],kitMatrix(p),p,36);
+  assert.ok(fit.samples>0,`redstone-${v}#${i} measured`);count[p.stretch?'mesa':'butte']++;
+  assert.ok(fit.worstOut<=.3,`redstone-${v}#${i}: rock ${fit.worstOut.toFixed(2)} m outside its box`);assert.ok(fit.worstIn>=-.3,`redstone-${v}#${i}: invisible wall ${(-fit.worstIn).toFixed(2)} m`);
+  worst.out=Math.max(worst.out,fit.worstOut);worst.wall=Math.max(worst.wall,-fit.worstIn)}
+ assert.deepEqual(count,{butte:259,mesa:27});
+ assert.ok(worst.out<.25&&worst.wall<.25,'with margin: '+JSON.stringify(worst));
+});
+
+test('pass 7 buttes: same or fewer triangles than the v2 butte (2,718); the far mesas their own forms; files listed and preloaded',()=>{
+ for(const v of [0,1,2]){const t=glbTriangles(`public/assets/rally/redstone-${v}.glb`);assert.ok(t<=2718&&t>2000,`redstone-${v}: ${t}`)}
+ for(const v of [0,1,2]){const t=readGlbMesh('public/assets/rally/redstone-mesas.glb','mesa_'+v).indices.length/3;assert.ok(t<=2718&&t>2000,`mesa_${v}: ${t}`)}
+ assert.equal(RALLY_MESAS,'/assets/rally/redstone-mesas.glb');assert.ok(rallyAssetURLs().includes(RALLY_MESAS)&&!RALLY_KIT.includes('redstone-mesas' as never));
+ const manifest=JSON.parse(readFileSync('public/assets/rally/scenery.json','utf8')) as {assets:{file:string;bytes:number}[]};
+ for(const a of manifest.assets)assert.equal(readFileSync('public/assets/rally/'+a.file).length,a.bytes,a.file);
+ assert.ok(manifest.assets.some(a=>a.file==='redstone-mesas.glb'));assert.ok(readFileSync('demo-assets.json','utf8').includes('"assets/rally/redstone-mesas.glb"'),'allowlisted for the demo build');
+ assert.ok(MESA_FOOT*7.4>1.4+.6&&MESA_LEVEL>MESA_FOOT,'the box-true foot covers the car band at the smallest mesa scale, with room for the ground between vertices');
+ const generator=readFileSync('scripts/build-rally-scenery.py','utf8');assert.ok(generator.includes('MESA_FOOT=.3')&&generator.includes("finish('redstone-mesas')"));
+});
+
+test('pass 7 far mesas: one mesh on its own ground, level from the bench up; the shader reads kit height from rkLocal',()=>{
+ const p:RallyPlacement={x:0,y:10,z:0,scale:10,yaw:.3,stretch:2},ground=(x:number)=>10+x*.05,local=new Float32Array([1.75,0,0, 1.75,MESA_FOOT,0, 1.75,MESA_LEVEL,0, 0,6,0]),w=conformMesa(local,p,ground);
+ assert.ok(Math.abs(w[1]-ground(w[0]))<1e-4&&Math.abs(w[4]-(ground(w[3])+MESA_FOOT*10))<1e-4,'the foot sits on its own ground');
+ assert.ok(Math.abs(w[7]-(10+MESA_LEVEL*10))<1e-4&&Math.abs(w[10]-70)<1e-4,'bench and rim stay level');
+ const rally=readFileSync('src/rally/presentation.ts','utf8');assert.ok(rally.includes("mesas.name='Rally_far_mesas'")&&rally.includes('if(p.stretch||isNear!==b.near||d>distance)continue;'),'mesas left out of the instanced batches');
+ const m=new THREE.MeshStandardMaterial({vertexColors:true});sandstone(m,'mesas',true);const s=shaderStub();m.onBeforeCompile(s as never,undefined as never);
+ assert.ok(s.vertexShader.startsWith('attribute vec2 rkLocal;')&&s.vertexShader.includes('rkRel=rkLocal.x;')&&s.vertexShader.includes('rkHeight=rkLocal.y;')&&s.fragmentShader.includes('rkLayer'),'kit height and beds for the mesas');
+ assert.equal(m.customProgramCacheKey(),'rally-sandstone-v1-mesas');
+ const r=new THREE.MeshStandardMaterial({vertexColors:true});sandstone(r,'redstone-0');const t=shaderStub();r.onBeforeCompile(t as never,undefined as never);
+ assert.ok(!t.vertexShader.includes('rkLocal')&&t.vertexShader.includes('rkRel=transformed.y/6.13;')&&t.fragmentShader.includes('smoothstep(.12,.6,-rkN.y)')&&!t.fragmentShader.includes('rkLayer'),'kit buttes unchanged but for the ledge undersides');
+});
+
+const shaderStub=()=>({uniforms:{} as Record<string,unknown>,vertexShader:'void main(){\n#include <uv_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>\n#include <emissivemap_fragment>\n#include <lights_fragment_begin>\n#include <aomap_fragment>\n#include <opaque_fragment>\n}'});

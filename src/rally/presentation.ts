@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import {RALLY_KIT,RALLY_TEXTURES} from './assets';
+import {RALLY_KIT,RALLY_TEXTURES,RALLY_MESAS} from './assets';
 import {loadRallyVegetation,rallyFoliage} from './vegetation';
+import {buildMesaGeometry} from './mesas';
 import {SCENERY_NOISE} from '../ridge/forest';
 import type {GroundCaster} from '../presentation/ground-light';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -9,7 +10,7 @@ import {loadKTX2} from '../presentation/ktx2';
 import {disposeGraph} from '../presentation/scene-lifetime';
 import {projectRoad,type CourseBox} from '../course/environment';
 import {RALLY_ROUTE,RALLY_SURFACES,rallyPoint,rallyRibbon,RALLY_SECTORS} from './route';
-import {rallyScenicHeight,rallyBasinGeometry,rallyPlacements,rallyKitObstacles,type RallyPlacement} from './layout';
+import {rallyScenicHeight,rallyBasinGeometry,rallyBasinSampler,rallyPlacements,shapeRallyRocks,kitMatrix,rallyKitObstacles,type RallyPlacement} from './layout';
 
 /** Offset (m) of the graded berm's crest inside each 9 m road edge (graphics pass 4). */
 export const RALLY_BERM=8.1;
@@ -18,14 +19,15 @@ export const RALLY_BERM=8.1;
  * lines, dark desert-varnish streaks down steep faces, pale dust on ledges and tops, a damp darker foot, warmer sun and
  * cooler sky fill so the sunlit and shaded sides separate by colour; far mesas get a lower fill so their form survives the haze.
  */
-export function sandstone(material:THREE.MeshStandardMaterial,key:string){
+/** `baked`: geometry already in world space (the far mesas, src/rally/mesas.ts), which carries its kit height and height above ground in `rkLocal`. */
+export function sandstone(material:THREE.MeshStandardMaterial,key:string,baked=false){
   material.onBeforeCompile=s=>{
-    s.vertexShader='varying vec3 rkWorld;varying vec3 rkNormal;varying float rkHeight;varying float rkRel;\n'+s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
-    rkRel=transformed.y/6.13;
+    s.vertexShader=(baked?'attribute vec2 rkLocal;\n':'')+'varying vec3 rkWorld;varying vec3 rkNormal;varying float rkHeight;varying float rkRel;\n'+s.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+    rkRel=${baked?'rkLocal.x':'transformed.y/6.13'};
     #ifdef USE_INSTANCING
     rkWorld=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;rkNormal=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal);rkHeight=rkWorld.y-(modelMatrix*instanceMatrix[3]).y;
     #else
-    rkWorld=(modelMatrix*vec4(transformed,1.)).xyz;rkNormal=normalize(mat3(modelMatrix)*objectNormal);rkHeight=transformed.y;
+    rkWorld=(modelMatrix*vec4(transformed,1.)).xyz;rkNormal=normalize(mat3(modelMatrix)*objectNormal);rkHeight=${baked?'rkLocal.y':'transformed.y'};
     #endif`);
     s.fragmentShader='varying vec3 rkWorld;varying vec3 rkNormal;varying float rkHeight;varying float rkRel;\n'+SCENERY_NOISE+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
     vec3 rkN=normalize(rkNormal);float rkSteep=1.-abs(rkN.y);
@@ -37,7 +39,16 @@ export function sandstone(material:THREE.MeshStandardMaterial,key:string){
     // Top light over the whole butte or mesa (kit height 6.13 m): darker lower walls, a pale caprock band at the rim.
     diffuseColor.rgb*=mix(.74,1.,smoothstep(0.,.55,rkRel))*mix(vec3(1.),vec3(1.22,1.12,.96),smoothstep(.8,.93,rkRel)*rkSteep);
     vec2 rkAcross=vec2(-rkN.z,rkN.x);float rkStreak=smoothstep(.58,.82,rgNoise(vec2(dot(rkWorld.xz,rkAcross/max(length(rkAcross),1e-3))*1.4,rkWorld.y*.07)))*smoothstep(.3,.8,rkSteep);
-    diffuseColor.rgb*=(1.-.38*rkStreak)*mix(vec3(1.),vec3(1.25,1.15,1.),smoothstep(.55,.9,rkN.y)*.6)*(1.-.25*(1.-smoothstep(0.,1.4,rkHeight)));`).replace('#include <aomap_fragment>',`#include <aomap_fragment>
+    diffuseColor.rgb*=(1.-.38*rkStreak)*mix(vec3(1.),vec3(1.25,1.15,1.),smoothstep(.55,.9,rkN.y)*.6)*(1.-.25*(1.-smoothstep(0.,1.4,rkHeight)))
+      // Pass 7: the buttes have real cap-rock ledges now; their undersides sit in shadow and the softer beds under them weather darker.
+      *mix(1.,.6,smoothstep(.12,.6,-rkN.y));${baked?`
+    // Far mesas (pass 7): beds keyed to the authored form, a pale cap-rock band and a rubble apron, strong enough to
+    // read through the 60 to 70 per cent of canyon haze at their distance.
+    float rkK=rkRel*6.13,rkLayer=smoothstep(.3,.7,.5+.5*sin((rkK*1.35+rgNoise(rkWorld.xz*.003)*.8)*6.2832));
+    vec3 rkTone=mix(vec3(.62,.5,.46),vec3(1.35,1.2,1.),rkLayer);
+    rkTone=mix(rkTone,vec3(1.45,1.3,1.08),smoothstep(5.15,5.3,rkK)*step(rkK,5.86));
+    rkTone=mix(rkTone,vec3(.85,.72,.62),1.-smoothstep(1.2,1.5,rkK));
+    diffuseColor.rgb*=mix(vec3(1.),rkTone,rkSteep);`:''}`).replace('#include <aomap_fragment>',`#include <aomap_fragment>
     float rkFar=smoothstep(250.,650.,length(vViewPosition));reflectedLight.indirectDiffuse*=vec3(.95,1.,1.12)*(1.-.4*rkFar);reflectedLight.directDiffuse*=vec3(1.06,1.,.92);`);
   };
   material.customProgramCacheKey=()=>'rally-sandstone-v1-'+key;
@@ -90,31 +101,33 @@ export async function loadRallyPresentation(scene:THREE.Scene,renderer:THREE.Web
   const basin=new THREE.Mesh(basinGeo,new THREE.MeshStandardMaterial({map:soil,normalMap:soilNormal,color:'#b5ae89',roughness:1}));basin.name='Rally_basin';basin.receiveShadow=true;root.add(basin);
   // Every placement and the colliders built from them come from src/rally/layout.ts (pinned by tests/graphics-pass7.test.ts).
   const placements=rallyPlacements();
-  // Graphics pass 3: every sandstone rock gets its own proportions and a slight lean, so the kit's three buttes stop reading
-  // as a row of identical barrels. Deterministic per placement; visual only (the colliders below still use scale/stretch).
-  const hash=(i:number,k:number)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v)};
-  for(const kind of ['redstone-0','redstone-1','redstone-2'])placements[kind].forEach((p,i)=>{if(p.stretch)return;const n=i+kind.length*97+Number(kind.slice(-1))*1013;p.shape=[.82+hash(n,1)*.4,.75+hash(n,2)*.6,.82+hash(n,3)*.4];p.tilt=(hash(n,4)-.5)*.16});
+  // Graphics pass 3 gave every sandstone rock its own proportions and a lean; pass 7's buttes stand on their collision
+  // box up to car height (scripts/build-rally-scenery.py), so only the height varies now. Deterministic, visual only.
+  shapeRallyRocks(placements);
   const batches:{mesh:THREE.InstancedMesh;placements:Placement[];near:boolean}[]=[],sources:THREE.Group[]=[],shapes:Record<string,{leaf:THREE.Box3;solid:THREE.Box3}>={};
+  // The far mesas (the stretched redstone placements) have their own forms, mesa_0..2 (graphics pass 7); built below.
+  const mesaSource=(await loader.loadAsync(RALLY_MESAS)).scene;sources.push(mesaSource);mesaSource.updateMatrixWorld(true);
+  const prepare=(o:THREE.Mesh,original:THREE.MeshStandardMaterial,leaf:boolean)=>{const g=o.geometry.clone().applyMatrix4(o.matrixWorld);
+    for(const a of Object.keys(g.attributes))if(!['position','normal','uv','color'].includes(a))g.deleteAttribute(a);
+    const pos=g.getAttribute('position'),norm=g.getAttribute('normal'),authored=g.getAttribute('color'),colors:number[]=[],uv:number[]=[];
+    // Authored vertex colour (the sandstone strata) is kept, tinted by the material; other kit pieces use their material colour.
+    for(let i=0;i<pos.count;i++){colors.push(original.color.r*(authored?authored.getX(i):1),original.color.g*(authored?authored.getY(i):1),original.color.b*(authored?authored.getZ(i):1));uv.push((Math.abs(norm.getY(i))>.7?pos.getX(i):pos.getX(i)+pos.getZ(i))*.3,(Math.abs(norm.getY(i))>.7?pos.getZ(i):pos.getY(i))*.3);}
+    g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));if(!leaf||!g.getAttribute('uv'))g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));return g.index?g.toNonIndexed():g;};
   await Promise.all(KIT.map(async key=>{
     const source=(await loader.loadAsync('/assets/rally/'+key+'.glb')).scene;sources.push(source);source.updateMatrixWorld(true);
     const shape={leaf:new THREE.Box3(),solid:new THREE.Box3()};shapes[key]=shape;source.traverse(o=>{if(o instanceof THREE.Mesh)shape[(o.material as THREE.Material).name.includes('needles')?'leaf':'solid'].union(new THREE.Box3().setFromObject(o))});
     const pieces=new Map<string,{material:THREE.MeshStandardMaterial;geometry:THREE.BufferGeometry[]}>();
-    source.traverse(o=>{if(!(o instanceof THREE.Mesh))return;const original=o.material as THREE.MeshStandardMaterial,leaf=original.name.includes('needles'),kind=leaf?'leaf':'solid',g=o.geometry.clone().applyMatrix4(o.matrixWorld);
-      for(const a of Object.keys(g.attributes))if(!['position','normal','uv','color'].includes(a))g.deleteAttribute(a);
-      const pos=g.getAttribute('position'),norm=g.getAttribute('normal'),authored=g.getAttribute('color'),colors:number[]=[],uv:number[]=[];
-      // Authored vertex colour (the v2 sandstone strata) is kept, tinted by the material; other kit pieces use their material colour.
-      for(let i=0;i<pos.count;i++){colors.push(original.color.r*(authored?authored.getX(i):1),original.color.g*(authored?authored.getY(i):1),original.color.b*(authored?authored.getZ(i):1));uv.push((Math.abs(norm.getY(i))>.7?pos.getX(i):pos.getX(i)+pos.getZ(i))*.3,(Math.abs(norm.getY(i))>.7?pos.getZ(i):pos.getY(i))*.3);}
-      g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));if(!leaf||!g.getAttribute('uv'))g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    source.traverse(o=>{if(!(o instanceof THREE.Mesh))return;const original=o.material as THREE.MeshStandardMaterial,leaf=original.name.includes('needles'),kind=leaf?'leaf':'solid',g=prepare(o,original,leaf);
       let group=pieces.get(kind);if(!group){const material=leaf?original.clone():new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,map:key.startsWith('redstone')?rock:null});
         if(leaf){material.alphaTest=.22;material.alphaToCoverage=true;material.emissiveMap=material.map;material.emissive.set('#ffffff');material.emissiveIntensity=.3;material.transparent=false;material.depthWrite=true;material.side=THREE.DoubleSide;material.roughness=1;material.color.set('#e4edce');rallyFoliage(material,sun,key,1.5);}else if(key.startsWith('redstone'))sandstone(material,key);
         group={material,geometry:[]};pieces.set(kind,group);}
-      group.geometry.push(g.index?g.toNonIndexed():g);
+      group.geometry.push(g);
     });
     for(const {material,geometry:parts} of pieces.values()){const geometry=mergeGeometries(parts)!;parts.forEach(g=>g.dispose());
       for(const near of [true,false]){const inst=new THREE.InstancedMesh(geometry,material,placements[key].length);inst.name='Rally_'+key;inst.frustumCulled=false;inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);inst.count=0;inst.castShadow=near;inst.receiveShadow=true;root.add(inst);batches.push({mesh:inst,placements:placements[key],near});}
     }
   }));
-  const matrix=new THREE.Matrix4(),rotation=new THREE.Quaternion(),euler=new THREE.Euler(),position=new THREE.Vector3(),scale=new THREE.Vector3(),lastCamera=new THREE.Vector3(Infinity,Infinity,Infinity);let lastQuality='';
+  const matrix=new THREE.Matrix4(),lastCamera=new THREE.Vector3(Infinity,Infinity,Infinity);let lastQuality='';
   const postMat=new THREE.MeshStandardMaterial({color:'#614831',roughness:1}),flagMat=new THREE.MeshStandardMaterial({color:'#dd722b',roughness:1,side:THREE.DoubleSide}),white=new THREE.MeshStandardMaterial({color:'#ece1c4',roughness:1});
   const markerGeos=[new THREE.CylinderGeometry(.065,.09,1.5,6),new THREE.PlaneGeometry(.48,.34)];
   for(let s=8;s<RALLY_ROUTE.length;s+=22){for(const side of [-1,1]){const p=rallyPoint(s,side*13.5),post=new THREE.Mesh(markerGeos[0],postMat);post.position.set(p.x,p.y+.75,p.z);root.add(post);const flag=new THREE.Mesh(markerGeos[1],side===1?flagMat:white);flag.position.set(p.x,p.y+1.28,p.z);flag.rotation.y=Math.atan2(p.dx,p.dz);root.add(flag);}}
@@ -132,6 +145,14 @@ export async function loadRallyPresentation(scene:THREE.Scene,renderer:THREE.Web
   const vegetation=await loadRallyVegetation(renderer,scenicHeight,sun);root.add(vegetation.root);
   const obstacles:CourseBox[]=rallyKitObstacles(placements);
   obstacles.push(...vegetation.obstacles);
+  // The triangulated basin as drawn (and driven).
+  const basinHeight=rallyBasinSampler(basinGeo);
+  // Graphics pass 7: the 27 far mesas, each baked onto its own ground (src/rally/mesas.ts), drawn as one mesh.
+  const mesaParts=[0,1,2].map(v=>{const node=mesaSource.getObjectByName('mesa_'+v) as THREE.Mesh;return node.geometry.clone().applyMatrix4(node.matrixWorld)});
+  const mesaMaterial=new THREE.MeshStandardMaterial({name:'Rally_far_mesas',vertexColors:true,roughness:1,map:rock});sandstone(mesaMaterial,'mesas',true);
+  const mesaTint=((mesaSource.getObjectByName('mesa_0') as THREE.Mesh).material as THREE.MeshStandardMaterial).color;
+  const mesas=new THREE.Mesh(buildMesaGeometry(mesaParts,[0,1,2].flatMap(v=>placements['redstone-'+v].filter(p=>p.stretch).map(placement=>({placement,variant:v}))),basinHeight,mesaTint),mesaMaterial);
+  mesas.name='Rally_far_mesas';mesas.receiveShadow=true;mesas.frustumCulled=false;root.add(mesas);mesaParts.forEach(g=>g.dispose());
   // Ground light (src/presentation/ground-light.ts): what casts baked shade on the stage; the backdrop mesas are too far to matter.
   const casters:GroundCaster[]=[],body=(b:THREE.Box3)=>({low:Math.max(0,b.min.y),high:b.max.y,radius:Math.max(b.max.x-b.min.x,b.max.z-b.min.z)*.4});
   const density:Record<string,number>={deadwood:.3,'quarry-gantry':.4,'log-stack':.8,'marshal-hut':.85};
@@ -143,8 +164,8 @@ export async function loadRallyPresentation(scene:THREE.Scene,renderer:THREE.Web
   return {root,support,obstacles,fog,ground:{meshes:groundMeshes,casters},update(camera:THREE.Vector3,quality='high'){
     vegetation.update(camera,quality);
     if(lastCamera.distanceToSquared(camera)<9&&quality===lastQuality)return;lastCamera.copy(camera);lastQuality=quality;const distance=quality==='low'?260:quality==='medium'?370:quality==='ultra'?600:490;
-    for(const b of batches){b.mesh.count=0;for(const p of b.placements){const d=Math.hypot(p.x-camera.x,p.z-camera.z),isNear=d<120;if(isNear!==b.near||d>distance&&!p.stretch)continue;
-      if(p.tilt)rotation.setFromEuler(euler.set(p.tilt,p.yaw,0,'YXZ'));else rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,p.yaw);const sh=p.shape;matrix.compose(position.set(p.x,p.y,p.z),rotation,scale.set(p.scale*(p.stretch??1)*(sh?sh[0]:1),p.scale*(sh?sh[1]:1),p.scale*(p.stretch??1)*(sh?sh[2]:1)));b.mesh.setMatrixAt(b.mesh.count++,matrix);}
+    for(const b of batches){b.mesh.count=0;for(const p of b.placements){const d=Math.hypot(p.x-camera.x,p.z-camera.z),isNear=d<120;if(p.stretch||isNear!==b.near||d>distance)continue;
+      b.mesh.setMatrixAt(b.mesh.count++,kitMatrix(p,matrix));}
       b.mesh.visible=b.mesh.count>0;b.mesh.castShadow=b.near&&quality!=='low';b.mesh.instanceMatrix.needsUpdate=true;
     }
   },inspect(){return {name:RALLY_ROUTE.name,vegetation:vegetation.inspect(),physicalProps:obstacles.length,assets:KIT.length,instances:Object.values(placements).reduce((n,p)=>n+p.length,0),batches:batches.length,visibleBatches:batches.filter(b=>b.mesh.visible).length,surface:'canyon dirt / normal maps / racing-line ruts',length:RALLY_ROUTE.length};},dispose(){vegetation.dispose();root.removeFromParent();batches.forEach(b=>b.mesh.dispose());disposeGraph(root);sources.forEach(disposeGraph);textures.forEach(t=>t.dispose());}};
