@@ -824,3 +824,18 @@ smaller than before (they now match their boxes; the old forms were about 1.5 ti
 so it stays small; the canyon cards are the P11 forest set, so no true desert shrubs. Across the three routes: Harbor's
 barrier gaps (owner decision), Ridge's bare land past 60 m on uphill views and its haystack dry grass up close, and
 Redstone's floating collider feet (above).
+
+**Lead review of pass 7 (2026-12-11).** Checked independently at `86b9b28`: `tsc --noEmit` clean and 608/608 tests on
+a fresh run; the census re-read from `p7-final`, `p7-final-ultra`, `p7-final-low` and `p7-final-medium` (High +3 draws
+on all three frames, triangles -31,372 / +23,028 / -18,770 against `p4-final3`; Ultra +3 draws, at most +65,738
+triangles against `p7-base-ultra`; six passes on every frame); no route, tuning, run, simulation, course, career, game
+or showroom file changed. `p7-final` was captured before the work was committed, so `rally-day` was captured again at
+the committed code (`review-p7`, clean tree): draw calls, triangles, frame mean, contrast and entropy match on all three
+frames. **Physics:** the refactor rewrote the obstacle code rather than moving it verbatim, so a text comparison could
+not settle it. I ran the committed `loadRallyPresentation` in a CPU-only page myself and compared its output, as exact
+JSON, with the dump recorded on 2026-12-08 before any pass-7 code existed: `support` (198,147 floats, 393,216 indices)
+and `obstacles` (1,769 boxes) are identical. Honest size at full frame: clear on the large buttes in the canyon, which
+now read as ledged rock, and on rock that matches where a car actually stops; modest on the far mesas and the loose
+rock; slight on the canyon-floor cover. Still weak: the small roadside rocks still read as stumps, the buttes are dark
+and straight-sided at the foot, and the far mesas are pale. Still owed: the owner's decisions on the Harbor barrier gaps
+and the Redstone box feet, and the quiet-PC speed A/B.
