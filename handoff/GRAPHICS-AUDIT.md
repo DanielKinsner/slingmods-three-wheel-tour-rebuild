@@ -722,3 +722,105 @@ pieces and passing the preset through. Honest size at full frame: clear on the g
 boxes stood) and on the forest floor near the road; modest on stones and boulders; slight on leaf litter. Still weak:
 the land beyond 60 m is bare on uphill views and the dry grass reads a little like haystacks up close. Still owed: the
 owner's decision on the Harbor barrier gaps, and the quiet-PC speed A/B.
+
+## Pass 7 results — Redstone set dressing (2026-12-11, local, not pushed)
+
+Scope from the lead: Redstone should read as a red-rock canyon with real rock forms; the owner's weak spots were rocks
+like stacked barrels and flat tan mesas (the bare road edge was shaded in pass 4). Hard lines: the `support` and
+`obstacles` that `loadRallyPresentation` hands the physics stay byte-identical, and where a car can touch a butte the
+drawn rock matches its collision box within about 0.3 m. Evidence in `graphics-pass7-evidence/`: before (`p4-final3` on
+High, `p7-base-ultra` on Ultra) on the left or top, after (`p7-final`, `p7-final-ultra`) on the right or below; all three
+frames at both presets, four crops, and the four presets on frame 2520.
+
+What changed (one commit each):
+
+1. **Physics pinned first** (`1252008`). Both arrays come from the placements and the procedural basin, never from mesh
+   geometry, but the code lived inside the renderer-bound loader, so the layout (`src/rally/layout.ts`) and the
+   broadleaf plan (`planRallyVegetation`) moved out unchanged. Recorded in a browser (CPU-only SwiftShader running the
+   real loader) at `5470e7b`, after the move, and again after all of pass 7: support SHA-256 `10f7bc3b…cad6` (198,147
+   vertex floats, 393,216 indices) and obstacles `10d59039…b278` (1,769 boxes), identical every time. The test pins
+   support exactly and obstacles exactly as Node computes them (Node's V8 differs from the browser's in the last bit of
+   some Math results, at most 1.1e-13 m) and, rounded to 10 significant digits, to the browser's record.
+2. **Buttes and far mesas** (`ff21ef1`). Measured first: the v2 butte (an ellipse larger than its box) with pass 3's
+   width and depth scaling put rock up to 1.2 m (roadside), 4.5 m (quarry scale) and 69 m (far mesas) outside the boxes
+   at car height, with invisible walls up to 1.9, 7 and 135 m. The new buttes (`scripts/build-rally-scenery.py`) stand
+   on the box outline up to car height (rounded corners, joints a few centimetres deep, a skirt down to the lowest
+   ground under them); above that come cap-rock ledges broken along the outline over recessed softer beds, beds dipping
+   across the butte, deeper joints and a flat cap. The allowed deviation grows with height, derived from the placements'
+   scales. 2,508 to 2,596 triangles each (v2: 2,718); only the height still varies per rock (1 to 1.22). The far mesas
+   get their own forms (`redstone-mesas.glb`): their ground climbs up to 22 m across a footprint, so `src/rally/mesas.ts`
+   bakes each one at load with its 0.3-unit box-true foot carried onto the triangulated basin under it. Above the foot a
+   talus apron climbs inward to buttressed cliffs, two hard beds, a bench, a cap-rock band and a rim, one end stepping
+   down. All 27 draw as one mesh (2,340 triangles a form); the sandstone shader reads kit height from `rkLocal` there and
+   adds beds for the haze. Ledge undersides shade darker on all sandstone.
+   [buttes](graphics-pass7-evidence/crop-buttes.jpg), [mesas](graphics-pass7-evidence/crop-mesas-900.jpg),
+   [mesa](graphics-pass7-evidence/crop-mesa-4320.jpg)
+3. **Loose rock and canyon floor** (`4229cf2`, `src/rally/dressing.ts`). Talus: 2,506 angular blocks round every
+   roadside butte's foot, each sized from its own distance to the box so no part reaches more than 0.28 m past it.
+   Scree and berm pebbles: 9,699 stones, all under 15 cm across (largest 0.136 m), a few metres out from the walls and
+   along the graded berm. Canyon floor: 13,686 P11 cards (dry grasses, seed heads, sage, brush) 14.5 to 60 m from the
+   road, sparse and thinning outwards, 1.5 m clear of every collider, toned sun-bleached; the stage stays clear. Low:
+   none of either; Medium about half, to 70 m; High most, to 100-110 m; Ultra all, to 140-150 m. +2 draws.
+   [feet and cover](graphics-pass7-evidence/crop-feet-cover.jpg)
+4. **Far mesas with form:** item 2.
+5. **Marker posts:** skipped. They are already round posts (6.5-9 cm radius, 1.5 m) with orange and white flag panels
+   every 22 m on both sides, merged into static draws, and Redstone is a day stage, so reflectors would never light.
+
+Renderer census, High against `p4-final3`; Ultra against `p7-base-ultra` (captured at `5470e7b` before any change; only
+two handoff files changed between it and `15039f8`):
+
+| Slot, frame (preset) | Draw calls before / after (delta) | Triangles before / after (delta) | Frame mean before / after |
+|---|---|---|---|
+| rally-day 900 (High) | 141 / 144 (+3) | 3,412,247 / 3,380,875 (-31,372) | 103.37 / 103.81 |
+| rally-day 2520 (High) | 142 / 145 (+3) | 3,377,287 / 3,400,315 (+23,028) | 91.61 / 91.06 |
+| rally-day 4320 (High) | 144 / 147 (+3) | 3,571,725 / 3,552,955 (-18,770) | 116.07 / 117.33 |
+| rally-day 900 (Ultra) | 143 / 146 (+3) | 3,714,239 / 3,687,187 (-27,052) | 103.39 / 103.79 |
+| rally-day 2520 (Ultra) | 143 / 146 (+3) | 3,737,341 / 3,803,079 (+65,738) | 91.76 / 91.21 |
+| rally-day 4320 (Ultra) | 144 / 147 (+3) | 3,874,845 / 3,887,203 (+12,358) | 116.23 / 117.46 |
+
+Against the budget: **High** +3 draws (of +12) and at most +23,028 triangles (of +150,000), fewer than before on two
+frames; **Ultra** +3 (of +16) and at most +65,738 (of +250,000). Six render passes on every frame. The draws: the
+mesas' one mesh (they left the three far batches, which still draw), the loose rock and the cover. Lower presets on
+`rally-day`: Medium 144 / 144 / 147 draws and 2.75-3.07 million triangles; Low 134 / 133 / 135 and 2.19-2.45 million,
+with the new buttes and mesas but no loose rock or cover (empty fields are hidden, so they cost no draw). No Low or
+Medium Redstone capture existed before, so those have no before
+([sheet](graphics-pass7-evidence/presets-low-medium-high-ultra.jpg)).
+
+New GPU texture memory: none. Textures stay at 60 on High and 61 on Ultra: the card atlas and the rock map are already
+loaded on Redstone and are shared through the KTX2 cache. New buffers about 4.5 MB: the baked mesa mesh (35,667
+vertices, 189,540 indices, about 2.6 MB) and 25,891 instances (about 1.9 MB). The butte files got smaller. One new
+runtime file, `public/assets/rally/redstone-mesas.glb` (174,472 bytes), in `demo-assets.json` and the preload list; a
+demo build shipped it byte-identical (the build was deleted afterwards).
+
+**What a car can reach, measured from the support meshes and colliders (not driven).** The basin is physical support
+everywhere (2,300 x 2,200 m) and the route ribbons reach 32 m, so every rock is reachable: 129 roadside buttes (21-30 m
+out, scale 0.3-0.9), 130 quarry-scale ones (1.2-3.4) and the 27 far mesas (700-800 m out). Cut 0.2 to 1.4 m above the
+physical ground wherever the box is, the drawn rock now stands within: roadside 0.18 m outside its box at worst and 0.22
+m short of it (an invisible wall); quarry 0.03 and 0.13; mesas 0.00 and 0.01. Before: 1.23 and 1.85, 4.53 and 7.01,
+68.6 and 135.3. Loose rock past a box: talus at most 0.28 m, everything else under 15 cm. Plants are soft, from 14.5 m.
+
+**Finding for the owner (physics, not changed).** Each box stands on the ground at its rock's centre, and the ground
+falls toward the road, so on 105 of the 130 quarry-scale rocks the box's foot floats more than 0.4 m above the ground on
+part of its outline, mostly the road-facing side (worst 1.08 m), and on 7 of the 27 mesas (worst 5.76 m). The Ryker's
+chassis collider spans about 0.14 to 0.38 m above the ground (from its definition), so a car can slide under such an
+edge until the ground rises to meet the box: up to 4.5 m under a quarry rock, 75 m under the worst mesa. Before pass 7
+the rock floated over those strips (the old meshes started at the box foot); now the drawn rock reaches the ground, so
+a car pushing in there would sink into its base. The fit above is measured where the box is; below a box's foot there
+is no collider to match. Fixing it means extending those boxes down to the ground, a collider change, so it is left for
+the owner.
+
+Tests: `tests/graphics-pass7.test.ts` (6, with `tests/fixtures/rock-fit.ts`); full suite 608/608 and `tsc --noEmit`
+clean at `4229cf2`; the staged state of `ff21ef1` passed tsc and 35 targeted tests on its own. The physics arrays were
+re-recorded in the browser after the last change. Captures: `p7-a` to `p7-f` (iterations), `p7-final`,
+`p7-final-ultra`, `p7-final-low`, `p7-final-medium`; all complete, the only error is the favicon. The shaders compiled
+in every capture.
+
+Not verified: frame time (census only; the quiet-PC A/B is owed); wind sway and range fade in motion; a car actually
+driving into a rock.
+
+Still weak on Redstone: through the canyon haze the far mesas still read pale at a kilometre (their form is in the
+skyline more than the faces); box-true walls make the lowest metre or so of every butte straight-sided; the mesas are
+smaller than before (they now match their boxes; the old forms were about 1.5 times larger); talus has to hug the box,
+so it stays small; the canyon cards are the P11 forest set, so no true desert shrubs. Across the three routes: Harbor's
+barrier gaps (owner decision), Ridge's bare land past 60 m on uphill views and its haystack dry grass up close, and
+Redstone's floating collider feet (above).
