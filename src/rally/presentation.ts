@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import {RALLY_KIT,RALLY_TEXTURES,RALLY_MESAS} from './assets';
 import {loadRallyVegetation,rallyFoliage} from './vegetation';
+import {loadRallyDressing} from './dressing';
 import {buildMesaGeometry} from './mesas';
 import {SCENERY_NOISE} from '../ridge/forest';
 import type {GroundCaster} from '../presentation/ground-light';
+import type {GraphicsQuality} from '../presentation/graphics-settings';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {loadKTX2} from '../presentation/ktx2';
@@ -145,8 +147,10 @@ export async function loadRallyPresentation(scene:THREE.Scene,renderer:THREE.Web
   const vegetation=await loadRallyVegetation(renderer,scenicHeight,sun);root.add(vegetation.root);
   const obstacles:CourseBox[]=rallyKitObstacles(placements);
   obstacles.push(...vegetation.obstacles);
-  // The triangulated basin as drawn (and driven).
-  const basinHeight=rallyBasinSampler(basinGeo);
+  // The surfaces as drawn (and driven): the route's ribbons out to 32 m, the triangulated basin beyond.
+  const basinHeight=rallyBasinSampler(basinGeo),visualGround=(x:number,z:number)=>projectRoad(RALLY_ROUTE,x,z).distance<=32?courseHeight(x,z):basinHeight(x,z);
+  // Graphics pass 7: talus, scree and berm pebbles, sparse canyon-floor cover (src/rally/dressing.ts). Reads the colliders only.
+  const dressing=await loadRallyDressing(renderer,{buttes:[...placements['redstone-0'],...placements['redstone-1'],...placements['redstone-2']],obstacles,ground:visualGround,rock});root.add(dressing.group);
   // Graphics pass 7: the 27 far mesas, each baked onto its own ground (src/rally/mesas.ts), drawn as one mesh.
   const mesaParts=[0,1,2].map(v=>{const node=mesaSource.getObjectByName('mesa_'+v) as THREE.Mesh;return node.geometry.clone().applyMatrix4(node.matrixWorld)});
   const mesaMaterial=new THREE.MeshStandardMaterial({name:'Rally_far_mesas',vertexColors:true,roughness:1,map:rock});sandstone(mesaMaterial,'mesas',true);
@@ -159,14 +163,14 @@ export async function loadRallyPresentation(scene:THREE.Scene,renderer:THREE.Web
   for(const [kind,list] of Object.entries(placements)){const s=shapes[kind];if(!s)continue;const tree=!s.leaf.isEmpty(),b=body(tree?s.leaf:s.solid),opacity=tree?.78:density[kind]??.85;
     for(const p of list){if(p.stretch)continue;const r=b.radius*p.scale;casters.push({x:p.x,z:p.z,low:b.low*p.scale,high:b.high*p.scale,radius:r,opacity,contact:.6,contactRadius:tree?Math.max(1.2,r*.4):r*1.15})}}
   for(const p of vegetation.trees){const c=vegetation.crowns[p.species],r=c.radius*p.scale;casters.push({x:p.x,z:p.z,low:c.low*p.scale,high:c.high*p.scale,radius:r,opacity:.78,contact:.6,contactRadius:Math.max(1.2,r*.4)})}
-  const groundMeshes=root.children.filter((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&/^Rally_(compacted_dirt|loose_gravel|earth_bank|basin)/.test(o.name));
+  const groundMeshes=root.children.filter((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&/^Rally_(compacted_dirt|loose_gravel|earth_bank|basin)/.test(o.name));groundMeshes.push(...dressing.meshes);
   const support={vertices:Array.from(basinGeo.getAttribute('position').array),indices:Array.from(basinGeo.index!.array)};
   return {root,support,obstacles,fog,ground:{meshes:groundMeshes,casters},update(camera:THREE.Vector3,quality='high'){
-    vegetation.update(camera,quality);
+    vegetation.update(camera,quality);dressing.update(camera,quality as GraphicsQuality);
     if(lastCamera.distanceToSquared(camera)<9&&quality===lastQuality)return;lastCamera.copy(camera);lastQuality=quality;const distance=quality==='low'?260:quality==='medium'?370:quality==='ultra'?600:490;
     for(const b of batches){b.mesh.count=0;for(const p of b.placements){const d=Math.hypot(p.x-camera.x,p.z-camera.z),isNear=d<120;if(p.stretch||isNear!==b.near||d>distance)continue;
       b.mesh.setMatrixAt(b.mesh.count++,kitMatrix(p,matrix));}
       b.mesh.visible=b.mesh.count>0;b.mesh.castShadow=b.near&&quality!=='low';b.mesh.instanceMatrix.needsUpdate=true;
     }
-  },inspect(){return {name:RALLY_ROUTE.name,vegetation:vegetation.inspect(),physicalProps:obstacles.length,assets:KIT.length,instances:Object.values(placements).reduce((n,p)=>n+p.length,0),batches:batches.length,visibleBatches:batches.filter(b=>b.mesh.visible).length,surface:'canyon dirt / normal maps / racing-line ruts',length:RALLY_ROUTE.length};},dispose(){vegetation.dispose();root.removeFromParent();batches.forEach(b=>b.mesh.dispose());disposeGraph(root);sources.forEach(disposeGraph);textures.forEach(t=>t.dispose());}};
+  },inspect(){return {name:RALLY_ROUTE.name,vegetation:vegetation.inspect(),dressing:dressing.inspect(),physicalProps:obstacles.length,assets:KIT.length,instances:Object.values(placements).reduce((n,p)=>n+p.length,0),batches:batches.length,visibleBatches:batches.filter(b=>b.mesh.visible).length,surface:'canyon dirt / normal maps / racing-line ruts',length:RALLY_ROUTE.length};},dispose(){vegetation.dispose();dressing.dispose();root.removeFromParent();batches.forEach(b=>b.mesh.dispose());disposeGraph(root);sources.forEach(disposeGraph);textures.forEach(t=>t.dispose());}};
 }

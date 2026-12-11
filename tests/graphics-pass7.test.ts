@@ -7,8 +7,11 @@ import {rallyBasinGeometry,rallyBasinSampler,rallyPlacements,rallyKitObstacles,r
 import {planRallyVegetation} from '../src/rally/vegetation';
 import {RALLY_KIT,RALLY_MESAS,rallyAssetURLs} from '../src/rally/assets';
 import {conformMesa,MESA_FOOT,MESA_LEVEL} from '../src/rally/mesas';
+import {planLooseRock,planCanyonCover,boxDistance,stoneExtent,looseStoneGeometry,STONE_RADIUS,ROCK_PRESET,COVER_PRESET,PEBBLE,TALUS_REACH} from '../src/rally/dressing';
 import {sandstone} from '../src/rally/presentation';
-import {readGlbMesh,rockFit} from './fixtures/rock-fit';
+import {projectRoad} from '../src/course/environment';
+import {RALLY_ROUTE} from '../src/rally/route';
+import {readGlbMesh,rockFit,rallyGround} from './fixtures/rock-fit';
 
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
 /**
@@ -77,6 +80,29 @@ test('pass 7 far mesas: one mesh on its own ground, level from the bench up; the
  assert.equal(m.customProgramCacheKey(),'rally-sandstone-v1-mesas');
  const r=new THREE.MeshStandardMaterial({vertexColors:true});sandstone(r,'redstone-0');const t=shaderStub();r.onBeforeCompile(t as never,undefined as never);
  assert.ok(!t.vertexShader.includes('rkLocal')&&t.vertexShader.includes('rkRel=transformed.y/6.13;')&&t.fragmentShader.includes('smoothstep(.12,.6,-rkN.y)')&&!t.fragmentShader.includes('rkLayer'),'kit buttes unchanged but for the ledge undersides');
+});
+
+test('pass 7 loose rock: talus within 0.28 m of a collision box, everything else under 15 cm; berm stones on the berm',()=>{
+ const all=buttes().map(b=>b.p),stones=planLooseRock(all,rallyGround);let talus=0,berm=0;
+ assert.ok(stones.length>3000&&stones.length<30000,String(stones.length));
+ const g=looseStoneGeometry().getAttribute('position');let radius=0;for(let i=0;i<g.count;i++)radius=Math.max(radius,Math.hypot(g.getX(i),g.getZ(i)));assert.ok(radius<=STONE_RADIUS,'stone radius '+radius);
+ for(const s of stones){const size=stoneExtent(s);
+  if(size<PEBBLE){const d=projectRoad(RALLY_ROUTE,s.x,s.z).distance;if(d<9.5)berm++;continue}
+  talus++;const reach=Math.min(...all.filter(p=>!p.stretch).map(p=>boxDistance(p,s.x,s.z)))+size/2;
+  assert.ok(reach<=TALUS_REACH+1e-6&&TALUS_REACH<.3,`talus block reaches ${reach.toFixed(2)} m past its box`)}
+ assert.ok(talus>800&&berm>1000,`${talus} talus blocks, ${berm} berm pebbles`);
+ for(const s of stones.filter(s=>projectRoad(RALLY_ROUTE,s.x,s.z).distance<9.5))assert.ok(Math.abs(projectRoad(RALLY_ROUTE,s.x,s.z).distance-8.1)<.65,'berm stones only on the graded berm');
+});
+
+test('pass 7 canyon cover: P11 dry cards, 14.5 to 60 m out, clear of every collider; Low none, denser and further up the presets',()=>{
+ const all=buttes().map(b=>b.p),placements=rallyPlacements(),obstacles=[...rallyKitObstacles(placements),...planRallyVegetation(rallyScenicHeight).obstacles];
+ const cover=planCanyonCover(obstacles,all,rallyGround);assert.ok(cover.length>1500&&cover.length<20000,String(cover.length));
+ for(const c of cover.filter((_,i)=>i%7===0)){const d=projectRoad(RALLY_ROUTE,c.x,c.z).distance;assert.ok(d>=14.5&&d<62,'off the stage: '+d.toFixed(1));
+  assert.ok(obstacles.every(b=>{const co=Math.cos(b.yaw??0),si=Math.sin(b.yaw??0),dx=c.x-b.center[0],dz=c.z-b.center[2],u=dx*co-dz*si,v=dx*si+dz*co;return Math.abs(u)>=b.size[0]/2+1.5||Math.abs(v)>=b.size[2]/2+1.5}),'clear of colliders');
+  assert.ok([1,2,3,6,7,10].includes(c.tile))}
+ for(const preset of [ROCK_PRESET,COVER_PRESET]){assert.equal(preset.low.share,0);assert.ok(preset.medium.share<preset.high.share&&preset.high.share<=preset.ultra.share&&preset.medium.range<preset.high.range&&preset.high.range<preset.ultra.range)}
+ const dressing=readFileSync('src/rally/dressing.ts','utf8');assert.ok(dressing.includes("plantMaterial(cards,{rows:3,topAtZero:true,name:'Rally_canyon_cover'})"),'alpha to coverage cards, never blended (plantMaterial)');
+ const rally=readFileSync('src/rally/presentation.ts','utf8');assert.ok(rally.includes('const dressing=await loadRallyDressing(renderer,')&&rally.includes('dressing.update(camera,quality as GraphicsQuality)'));
 });
 
 const shaderStub=()=>({uniforms:{} as Record<string,unknown>,vertexShader:'void main(){\n#include <uv_vertex>\n#include <begin_vertex>\n#include <project_vertex>\n}',fragmentShader:'void main(){\n#include <map_fragment>\n#include <color_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>\n#include <emissivemap_fragment>\n#include <lights_fragment_begin>\n#include <aomap_fragment>\n#include <opaque_fragment>\n}'});
