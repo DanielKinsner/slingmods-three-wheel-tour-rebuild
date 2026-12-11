@@ -8,7 +8,8 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {loadKTX2} from '../presentation/ktx2';
 import {disposeGraph} from '../presentation/scene-lifetime';
 import {projectRoad,type CourseBox} from '../course/environment';
-import {RALLY_ROUTE,RALLY_SURFACES,rallyPoint,rallyRibbon,rallyCrossHeight,RALLY_SECTORS} from './route';
+import {RALLY_ROUTE,RALLY_SURFACES,rallyPoint,rallyRibbon,RALLY_SECTORS} from './route';
+import {rallyScenicHeight,rallyBasinGeometry,rallyPlacements,rallyKitObstacles,type RallyPlacement} from './layout';
 
 /** Offset (m) of the graded berm's crest inside each 9 m road edge (graphics pass 4). */
 export const RALLY_BERM=8.1;
@@ -41,9 +42,8 @@ export function sandstone(material:THREE.MeshStandardMaterial,key:string){
   };
   material.customProgramCacheKey=()=>'rally-sandstone-v1-'+key;
 }
-type Placement={x:number;y:number;z:number;scale:number;yaw:number;stretch?:number;/** Visual only (graphics pass 3): per-rock proportions and lean; colliders keep scale/stretch. */shape?:[number,number,number];tilt?:number};
+type Placement=RallyPlacement;
 const KIT=RALLY_KIT;
-function seeded(){let seed=0x725411;return()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
 function ribbon(data:ReturnType<typeof rallyRibbon>){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(data.vertices,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(data.uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(data.colors,3));g.setIndex(data.indices);g.computeVertexNormals();return g;}
 function labelTexture(text:string,small:string,color='#e69b45'){
   const c=document.createElement('canvas');c.width=1024;c.height=256;const g=c.getContext('2d')!;
@@ -57,7 +57,7 @@ export async function loadRallyPresentation(scene:THREE.Scene,renderer:THREE.Web
   // Canyon haze. The race re-applies it after the shared lighting rig, which would otherwise install Harbor's fog.
   // Warm dust keeps the distant mesas sandstone-red instead of washing them to pale grey.
   const fog=new THREE.FogExp2('#a88a70',.00135);scene.fog=fog;const sun=new THREE.Vector3().fromArray(scene.userData.outdoorSunDirection??[-22,42,-28]).normalize();
-  const textures:THREE.Texture[]=[],loader=new GLTFLoader(),random=seeded();
+  const textures:THREE.Texture[]=[],loader=new GLTFLoader();
   const ground='/assets/p11/ground-cover/';
   const [dirt,normal,gravel,soil,soilNormal,rock]=await Promise.all(RALLY_TEXTURES.map(async(n)=>{const t=await loadKTX2(renderer,ground+n+'.ktx2',{srgb:n.endsWith('baseColor')});t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;textures.push(t);return t;}));
   const dirtMat=new THREE.MeshStandardMaterial({map:dirt,normalMap:normal,normalScale:new THREE.Vector2(.75,.75),roughness:1,vertexColors:true,color:'#e3c3a0'});
@@ -85,25 +85,11 @@ export async function loadRallyPresentation(scene:THREE.Scene,renderer:THREE.Web
   addRibbon('Rally_compacted_dirt',RALLY_SURFACES.road,dirtMat);
   RALLY_SURFACES.shoulders.forEach((d,i)=>addRibbon('Rally_loose_gravel_'+i,d,shoulder));
   RALLY_SURFACES.terrain.forEach((d,i)=>addRibbon('Rally_earth_bank_'+i,d,earth));
-  // Continuous scenic terrain follows the nearest road height and stays beneath its exact support ribbons.
-  const scenicHeight=(x:number,z:number)=>{const p=projectRoad(RALLY_ROUTE,x,z),d=p.distance;return rallyCrossHeight(p.progress,d)-.75+Math.max(0,Math.min(32,(d-32)*.23))*(.72+.28*Math.sin(x*.017)*Math.cos(z*.019));};
-  const basinGeo=new THREE.PlaneGeometry(2300,2200,256,256);basinGeo.rotateX(-Math.PI/2);const bp=basinGeo.getAttribute('position'),bu=basinGeo.getAttribute('uv');
-  for(let i=0;i<bp.count;i++){const x=bp.getX(i)+240,z=bp.getZ(i)-120;bp.setXYZ(i,x,scenicHeight(x,z),z);bu.setXY(i,x/7,z/7);}basinGeo.computeVertexNormals();
+  // Continuous scenic terrain follows the nearest road height and stays beneath its exact support ribbons (src/rally/layout.ts).
+  const scenicHeight=rallyScenicHeight,basinGeo=rallyBasinGeometry();
   const basin=new THREE.Mesh(basinGeo,new THREE.MeshStandardMaterial({map:soil,normalMap:soilNormal,color:'#b5ae89',roughness:1}));basin.name='Rally_basin';basin.receiveShadow=true;root.add(basin);
-  const placements=Object.fromEntries(KIT.map(k=>[k,[] as Placement[]]));
-  const place=(kind:string,s:number,offset:number,scale:number,yaw=random()*Math.PI*2)=>{const p=rallyPoint(s,offset),near=projectRoad(RALLY_ROUTE,p.x,p.z);if(near.distance<17)return;placements[kind].push({...p,scale,yaw});};
-  for(let s=0;s<RALLY_ROUTE.length;s+=8){for(const side of [-1,1]){
-    const quarry=s/RALLY_ROUTE.length>.25&&s/RALLY_ROUTE.length<.52;
-    if(random()<(quarry?.35:.91))place('ponderosa-'+(random()>.5?1:0),s,side*(21+random()*10),.7+random()*.6);
-    if(random()<.28)place('deadwood',s,side*(24+random()*6),.55+random()*.7);
-    if(random()<(quarry?.9:.3))place('redstone-'+Math.floor(random()*3),s,side*(21+random()*9),quarry?1.2+random()*2.2:.3+random()*.6);
-  }}
-  // Distant pine stands and red buttes, deliberately kept clear of every road branch.
-  for(let i=0;i<700;i++){const x=-230+random()*1020,z=-660+random()*1090,p=projectRoad(RALLY_ROUTE,x,z);if(p.distance<40)continue;placements['ponderosa-'+i%2].push({x,y:scenicHeight(x,z),z,scale:.7+random()*1.2,yaw:random()*6.28});}
-  for(let i=0;i<27;i++){const a=i*Math.PI*2/27+random()*.08,x=250+Math.cos(a)*(700+random()*100),z=-100+Math.sin(a)*(700+random()*100);placements['redstone-'+i%3].push({x,y:scenicHeight(x,z)-8,z,scale:7+random()*11,stretch:1.8+random()*2.5,yaw:random()*6.28});}
-  place('marshal-hut',70,-23,1,Math.PI/2);place('marshal-hut',RALLY_ROUTE.length*.70,24,.85,-Math.PI/2);
-  place('quarry-gantry',RALLY_ROUTE.length*.35,-29,1.5,1.1);
-  for(let i=0;i<7;i++)place('log-stack',RALLY_ROUTE.length*.59+i*8,-21,1,Math.PI*.2);
+  // Every placement and the colliders built from them come from src/rally/layout.ts (pinned by tests/graphics-pass7.test.ts).
+  const placements=rallyPlacements();
   // Graphics pass 3: every sandstone rock gets its own proportions and a slight lean, so the kit's three buttes stop reading
   // as a row of identical barrels. Deterministic per placement; visual only (the colliders below still use scale/stretch).
   const hash=(i:number,k:number)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v)};
@@ -144,15 +130,7 @@ export async function loadRallyPresentation(scene:THREE.Scene,renderer:THREE.Web
   for(const [mat,meshes] of staticGroups){if(meshes.length<2)continue;const geos=meshes.map(m=>{const g=m.geometry.clone().applyMatrix4(m.matrixWorld);return g.index?g.toNonIndexed():g;});const merged=mergeGeometries(geos);geos.forEach(g=>g.dispose());if(!merged)continue;meshes.forEach(m=>m.removeFromParent());const mesh=new THREE.Mesh(merged,mat);mesh.receiveShadow=true;root.add(mesh);}
   const courseHeight=RALLY_ROUTE.heightAt!;RALLY_ROUTE.heightAt=(x,z)=>projectRoad(RALLY_ROUTE,x,z).distance<=32?courseHeight(x,z):scenicHeight(x,z);
   const vegetation=await loadRallyVegetation(renderer,scenicHeight,sun);root.add(vegetation.root);
-  const obstacles:CourseBox[]=[];
-  for(const [kind,list] of Object.entries(placements))for(const [i,p] of list.entries()){
-    const k=p.scale,w=p.stretch??1,id=`rally-${kind}-${i}`;
-    if(kind.startsWith('redstone'))obstacles.push({id,center:[p.x,p.y+2.8*k,p.z],size:[3.5*k*w,5.6*k,2.3*k*w],yaw:p.yaw});
-    else if(kind.startsWith('ponderosa')||kind==='deadwood')obstacles.push({id,center:[p.x,p.y+3*k,p.z],size:[.32*k,6*k,.32*k]});
-    else if(kind==='marshal-hut')obstacles.push({id,center:[p.x,p.y+1.4*k,p.z],size:[4.4*k,2.7*k,3.6*k],yaw:p.yaw});
-    else if(kind==='log-stack')obstacles.push({id,center:[p.x,p.y+.6*k,p.z],size:[1.8*k,1.2*k,4.4*k],yaw:p.yaw});
-    else if(kind==='quarry-gantry')for(const x of [-3.6,3.6])for(const z of [-2.2,2.2])obstacles.push({id:id+x+z,center:[p.x+(x*Math.cos(p.yaw)+z*Math.sin(p.yaw))*k,p.y+2*k,p.z+(-x*Math.sin(p.yaw)+z*Math.cos(p.yaw))*k],size:[.4*k,4*k,.4*k]});
-  }
+  const obstacles:CourseBox[]=rallyKitObstacles(placements);
   obstacles.push(...vegetation.obstacles);
   // Ground light (src/presentation/ground-light.ts): what casts baked shade on the stage; the backdrop mesas are too far to matter.
   const casters:GroundCaster[]=[],body=(b:THREE.Box3)=>({low:Math.max(0,b.min.y),high:b.max.y,radius:Math.max(b.max.x-b.min.x,b.max.z-b.min.z)*.4});
@@ -161,7 +139,7 @@ export async function loadRallyPresentation(scene:THREE.Scene,renderer:THREE.Web
     for(const p of list){if(p.stretch)continue;const r=b.radius*p.scale;casters.push({x:p.x,z:p.z,low:b.low*p.scale,high:b.high*p.scale,radius:r,opacity,contact:.6,contactRadius:tree?Math.max(1.2,r*.4):r*1.15})}}
   for(const p of vegetation.trees){const c=vegetation.crowns[p.species],r=c.radius*p.scale;casters.push({x:p.x,z:p.z,low:c.low*p.scale,high:c.high*p.scale,radius:r,opacity:.78,contact:.6,contactRadius:Math.max(1.2,r*.4)})}
   const groundMeshes=root.children.filter((o):o is THREE.Mesh=>o instanceof THREE.Mesh&&/^Rally_(compacted_dirt|loose_gravel|earth_bank|basin)/.test(o.name));
-  const support={vertices:Array.from(bp.array),indices:Array.from(basinGeo.index!.array)};
+  const support={vertices:Array.from(basinGeo.getAttribute('position').array),indices:Array.from(basinGeo.index!.array)};
   return {root,support,obstacles,fog,ground:{meshes:groundMeshes,casters},update(camera:THREE.Vector3,quality='high'){
     vegetation.update(camera,quality);
     if(lastCamera.distanceToSquared(camera)<9&&quality===lastQuality)return;lastCamera.copy(camera);lastQuality=quality;const distance=quality==='low'?260:quality==='medium'?370:quality==='ultra'?600:490;
